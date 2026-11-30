@@ -1,0 +1,49 @@
+# Changelog
+
+## 1.0.0
+
+Primeira versão, para Foundry v13.
+
+**Tabelas**
+- As 9 abas da planilha "Geração de Tesouros em Tormenta20" entram no módulo: Tesouro por ND, Riquezas, Itens Diversos, Equipamentos, Poções, Superiores, Mágicos e Acessórios.
+- Todas as faixas de d% foram conferidas.
+
+**Gerador**
+- Padrão, Metade e Dobro.
+- Colunas Dinheiro e Itens.
+- Regras +% e 2D.
+- Superior com melhorias.
+- Mágico com encantos, itens específicos e acessórios.
+- Rola de novo os resultados repetidos ou que não servem, como a planilha manda.
+
+**Janela do mestre**
+- Rolar e revelar na hora.
+- Prévia: rolar de novo uma coluna ou um item, escolher o tipo do 2D, ver só para si.
+- Pedir para um jogador rolar.
+- Os 10 últimos tesouros, com mostrar de novo e mandar ao chat.
+- Fechar a tela do tesouro em todos.
+
+**Tela para todos**
+- Dados percentuais rolando até o resultado real, com o d% e a linha da tabela de cada coluna.
+- Tela de tesouro em papel claro, com manchas e pinceladas de tinta desenhadas pelo módulo:
+  - título girado com fita dourada;
+  - dinheiro em escada sobre pinceladas turquesa, contando, com etiquetas douradas;
+  - melhor item em destaque sobre a mancha vermelha;
+  - espólios em faixas turquesa.
+- Quando não sai nada, as cores somem.
+- Fonte Playfair Display (OFL) embutida para títulos e números.
+- Sons sintetizados.
+- Animação rápida opcional. Respeita "reduzir movimento".
+
+**Aparência** (o mestre escolhe, vale para todos)
+- 10 paletas prontas: Rubi (padrão), Safira, Esmeralda, Ametista, Brasa, Tormenta, Uivantes, Nanquim, Pergaminho e Arcano.
+- Paleta personalizada com 5 cores. Os tons e a cor do texto sobre cada tinta são calculados, e a janela avisa quando falta contraste.
+- Fonte dos títulos e números e fonte dos textos, entre as fontes do Foundry (inclusive as adicionadas pelo mestre).
+- Tamanho dos títulos.
+- Prévia ao vivo e "Ver na tela" com um tesouro de exemplo.
+
+**Chat**
+- Registro com ícones, valores e as rolagens. Pode ir para todos, só para o mestre ou não sair.
+- Sai quando a tela do mestre chega ao resultado.
+
+**API**: `open`, `aparencia`, `gerar`, `rolar`, `revelar`, `pedir`, `mostrar`, `fechar`, `chat`, `tabelas`.

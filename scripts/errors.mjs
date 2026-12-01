@@ -14,7 +14,8 @@ export function reportError(err, where = "") {
   if ( now - (recent.get(message) ?? 0) < 3000 ) return;
   recent.set(message, now);
   try {
-    ui.notifications?.error(`${MODULE_TITLE}${where ? ` (${where})` : ""}: ${message}`, { permanent: true });
+    const version = globalThis.game?.modules?.get(MODULE_ID)?.version;
+    ui.notifications?.error(`${MODULE_TITLE}${version ? ` ${version}` : ""}${where ? ` (${where})` : ""}: ${message}`, { permanent: true });
   } catch ( notifyError ) {
     console.error(notifyError);
   }

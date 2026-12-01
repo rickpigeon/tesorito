@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Corrige o erro "Cannot set property form" ao abrir a janela do mestre no Foundry v13.
+- Os arquivos de script mudaram de nome, para que o navegador não use a cópia antiga guardada em cache.
+- As mensagens de erro mostram a versão do módulo ("Tesorito 1.0.1: …").
+
 ## 1.0.0
 
 Primeira versão, para Foundry v13.

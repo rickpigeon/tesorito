@@ -2,7 +2,7 @@
   "id": "tesorito",
   "title": "Tesorito",
   "description": "<p>Gerador de tesouro por ND para <em>Tormenta20</em>, com as tabelas da planilha \"Geração de Tesouros em Tormenta20\" (Tabela 8-1 atualizada com Ameaças, Deuses e Heróis de Arton). O mestre escolhe o ND e se o tesouro é Padrão, Metade ou Dobro; os jogadores veem os dados percentuais rolando na tela e depois uma tela de resultado com manchas de tinta, o valor contando e o melhor item em destaque. O mestre pode conferir antes (prévia com rolar de novo e escolha do 2D) ou pedir que um jogador role.</p>",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "authors": [
     {
       "name": "rickpigeon"
@@ -13,7 +13,7 @@
     "verified": "13"
   },
   "esmodules": [
-    "scripts/main.mjs"
+    "scripts/tesorito.mjs"
   ],
   "styles": [
     "styles/tesorito.css"

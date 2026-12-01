@@ -22,7 +22,7 @@ const APP_ID = `${MODULE_ID}-app`;
 export class TesoritoApp extends ApplicationV2 {
   constructor(options = {}) {
     super(options);
-    this.form = loadForm();
+    this.choices = loadForm();
     this.draft = null;
   }
 
@@ -77,9 +77,9 @@ export class TesoritoApp extends ApplicationV2 {
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     const players = game.users.filter(u => !u.isGM).map(u => ({ id: u.id, name: u.name, active: u.active }));
-    if ( this.form.who !== "gm" && !players.some(p => p.id === this.form.who) ) this.form.who = "gm";
+    if ( this.choices.who !== "gm" && !players.some(p => p.id === this.choices.who) ) this.choices.who = "gm";
     return Object.assign(context, {
-      form: this.form,
+      form: this.choices,
       players,
       draft: this.draft,
       pending: pendingAsks(),
@@ -103,12 +103,12 @@ export class TesoritoApp extends ApplicationV2 {
     const root = this.element;
     const read = () => {
       const q = s => root.querySelector(s);
-      this.form.nd = q("select[name=nd]")?.value ?? this.form.nd;
-      this.form.dinheiro = !!q("input[name=dinheiro]")?.checked;
-      this.form.itens = !!q("input[name=itens]")?.checked;
-      this.form.title = q("input[name=title]")?.value ?? "";
-      this.form.who = q("select[name=who]")?.value ?? "gm";
-      saveForm(this.form);
+      this.choices.nd = q("select[name=nd]")?.value ?? this.choices.nd;
+      this.choices.dinheiro = !!q("input[name=dinheiro]")?.checked;
+      this.choices.itens = !!q("input[name=itens]")?.checked;
+      this.choices.title = q("input[name=title]")?.value ?? "";
+      this.choices.who = q("select[name=who]")?.value ?? "gm";
+      saveForm(this.choices);
     };
     for ( const el of root.querySelectorAll(".tsa-setup select, .tsa-setup input[type=checkbox]") ) {
       el.addEventListener("change", () => {
@@ -221,18 +221,18 @@ export class TesoritoApp extends ApplicationV2 {
   /* ---------------- actions ---------------- */
 
   #params() {
-    if ( !this.form.dinheiro && !this.form.itens ) throw new Error("Marque ao menos uma coluna (Dinheiro ou Itens).");
+    if ( !this.choices.dinheiro && !this.choices.itens ) throw new Error("Marque ao menos uma coluna (Dinheiro ou Itens).");
     return {
-      nd: this.form.nd,
-      mode: this.form.mode,
-      columns: { dinheiro: this.form.dinheiro, itens: this.form.itens },
-      title: this.form.title.trim()
+      nd: this.choices.nd,
+      mode: this.choices.mode,
+      columns: { dinheiro: this.choices.dinheiro, itens: this.choices.itens },
+      title: this.choices.title.trim()
     };
   }
 
   static async #onMode(event, target) {
-    this.form.mode = MODES[target.dataset.mode] ? target.dataset.mode : "padrao";
-    saveForm(this.form);
+    this.choices.mode = MODES[target.dataset.mode] ? target.dataset.mode : "padrao";
+    saveForm(this.choices);
     this.render();
   }
 
@@ -285,8 +285,8 @@ export class TesoritoApp extends ApplicationV2 {
 
   static async #onAsk() {
     const params = this.#params();
-    askPlayer(this.form.who, params);
-    const name = game.users.get(this.form.who)?.name ?? "o jogador";
+    askPlayer(this.choices.who, params);
+    const name = game.users.get(this.choices.who)?.name ?? "o jogador";
     ui.notifications.info(`${MODULE_TITLE}: pedido enviado para ${name}.`);
   }
 

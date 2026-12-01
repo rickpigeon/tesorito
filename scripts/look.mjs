@@ -1,20 +1,24 @@
 /**
- * Tesorito: "Aparência" window (GM). Pick a ready palette or five colours of your own, the fonts and the
- * size of the titles. The preview at the top follows every change; "Ver na tela" plays a sample treasure
- * on this screen only; "Salvar para todos" stores it in the world setting, and every client restyles.
+ * Tesorito: "Aparência" window (GM). Pick how the result is organized and how much it moves, a ready palette
+ * or five colours of your own, the fonts and the size of the titles. The preview at the top follows every
+ * change; "Ver na tela" plays a sample treasure on this screen only; "Salvar para todos" stores it in the
+ * world setting, and every client restyles.
  * Plain ApplicationV2 (HTML built here, no Handlebars). Opens from the module settings or the GM window.
  */
 import { MODULE_TITLE, RARITY_RANK, escapeHTML, rng } from "./constants.mjs";
 import {
-  COLOR_ROLES, CUSTOM, EMBEDDED_FONT, DEFAULT_BODY_FONT, PALETTES, SCALE,
+  COLOR_ROLES, CUSTOM, EFFECTS, EMBEDDED_FONT, DEFAULT_BODY_FONT, LAYOUTS, PALETTES, SCALE,
   defaultLook, fontChoices, getLook, isHex, lookWarnings, normLook, saveLook, themeVars, varsStyle
 } from "./theme.mjs";
 import { brushSVG, iconSVG, splashSVG } from "./ink.mjs";
 import { bestEntry, displayGroups, generateTreasure } from "./generator.mjs";
-import { playTreasure } from "./screen.mjs";
+import { playTreasure, tidyHTML } from "./screen.mjs";
 import { guard, guardActions } from "./errors.mjs";
 
 const { ApplicationV2 } = foundry.applications.api;
+/* The virtual screen of the tidy previews (scaled down to the preview box). */
+const PV_W = 960;
+const PV_H = 540;
 
 export class LookApp extends ApplicationV2 {
   constructor(options = {}) {
@@ -22,11 +26,16 @@ export class LookApp extends ApplicationV2 {
     this.draft = getLook();
   }
 
+  /** Keeps the tidy preview scaled to its box when the window is resized. */
+  #resize = null;
+
   static DEFAULT_OPTIONS = {
     classes: ["tesorito-look"],
     window: { title: "Tesorito: aparência", icon: "fa-solid fa-palette", resizable: true },
-    position: { width: 620, height: 780 },
+    position: { width: 640, height: 800 },
     actions: guardActions({
+      layout: LookApp.#onLayout,
+      effects: LookApp.#onEffects,
       palette: LookApp.#onPalette,
       reset: LookApp.#onReset,
       preview: LookApp.#onPreview,
@@ -68,6 +77,18 @@ export class LookApp extends ApplicationV2 {
     return `<div class="tsl" style="${escapeHTML(varsStyle(themeVars(L)))}">
       ${previewHTML(L)}
       <div class="tsl-body">
+        <h3>Organização</h3>
+        <div class="tsl-layouts">${Object.entries(LAYOUTS).map(([id, x]) => `
+          <button type="button" class="tsl-lay${L.layout === id ? " is-on" : ""}" data-action="layout" data-layout="${id}" data-tooltip="${escapeHTML(x.hint)}" aria-pressed="${L.layout === id}">
+            ${layoutArtHTML(id)}<b>${escapeHTML(x.label)}</b>
+          </button>`).join("")}
+        </div>
+        <p class="tsl-hint">${escapeHTML(LAYOUTS[L.layout].hint)}</p>
+        <h3>Efeitos</h3>
+        <div class="tsl-fx" role="group" aria-label="Efeitos">${Object.entries(EFFECTS).map(([id, x]) => `
+          <button type="button" class="${L.efeitos === id ? "is-on" : ""}" data-action="effects" data-fx="${id}" aria-pressed="${L.efeitos === id}">${escapeHTML(x.label)}</button>`).join("")}
+        </div>
+        <p class="tsl-hint tsl-fx-hint">${escapeHTML(EFFECTS[L.efeitos].hint)} Os dados rolam do mesmo jeito; para eles aparecerem já parados, cada um escolhe "Animação dos dados: rápida" nas configurações do módulo.</p>
         <h3>Paleta</h3>
         <div class="tsl-palettes">${Object.entries(PALETTES).map(([id, p]) => paletteHTML(id, p.label, p.hint, p.colors, L.paleta === id)).join("")}
           ${paletteHTML(CUSTOM, "Personalizada", "As cores que você escolher abaixo.", L.cores, L.paleta === CUSTOM)}</div>
@@ -102,7 +123,7 @@ export class LookApp extends ApplicationV2 {
         </div>
       </div>
       <footer class="tsl-foot">
-        <button type="button" data-action="reset" data-tooltip="Volta para a paleta Rubi e as fontes do módulo (salve para valer)"><i class="fa-solid fa-rotate-left"></i> Padrão</button>
+        <button type="button" data-action="reset" data-tooltip="Volta para Manchas, efeitos completos, a paleta Rubi e as fontes do módulo (salve para valer)"><i class="fa-solid fa-rotate-left"></i> Padrão</button>
         <button type="button" data-action="preview" data-tooltip="Um tesouro de exemplo com esta aparência, só na sua tela"><i class="fa-solid fa-eye"></i> Ver na tela</button>
         <button type="button" class="tsl-primary" data-action="save"><i class="fa-solid fa-floppy-disk"></i> Salvar para todos</button>
       </footer>
@@ -119,6 +140,21 @@ export class LookApp extends ApplicationV2 {
   async _onRender(context, options) {
     await super._onRender?.(context, options);
     const root = this.element;
+    // The tidy preview is a real panel on a virtual screen, scaled to fit its box.
+    this.#resize?.disconnect();
+    this.#resize = null;
+    const pv = root.querySelector(".tsl-preview.is-tidy");
+    if ( pv ) {
+      const fit = () => {
+        const s = Math.min(pv.clientWidth / PV_W, pv.clientHeight / PV_H);
+        pv.style.setProperty("--pv-scale", String(s > 0 ? s : 0.5));
+      };
+      fit();
+      if ( typeof ResizeObserver === "function" ) {
+        this.#resize = new ResizeObserver(fit);
+        this.#resize.observe(pv);
+      }
+    }
     for ( const el of root.querySelectorAll("input[type=color][data-role]") ) {
       el.addEventListener("input", guard(() => this.#setColor(el.dataset.role, el.value), "cor"));
     }
@@ -172,7 +208,25 @@ export class LookApp extends ApplicationV2 {
     if ( warn ) warn.innerHTML = warningsHTML(L);
   }
 
+  _onClose(options) {
+    this.#resize?.disconnect();
+    this.#resize = null;
+    super._onClose?.(options);
+  }
+
   /* ---------------- actions ---------------- */
+
+  static async #onLayout(event, target) {
+    if ( !LAYOUTS[target.dataset.layout] ) return;
+    this.draft = normLook({ ...this.draft, layout: target.dataset.layout });
+    this.render();
+  }
+
+  static async #onEffects(event, target) {
+    if ( !EFFECTS[target.dataset.fx] ) return;
+    this.draft = normLook({ ...this.draft, efeitos: target.dataset.fx });
+    this.render();
+  }
 
   static async #onPalette(event, target) {
     const id = target.dataset.palette;
@@ -187,7 +241,7 @@ export class LookApp extends ApplicationV2 {
   }
 
   static async #onPreview() {
-    playTreasure(sampleTreasure(), { vars: themeVars(this.draft) });
+    playTreasure(sampleTreasure(), { vars: themeVars(this.draft), look: this.draft });
   }
 
   static async #onSave() {
@@ -229,8 +283,34 @@ function fontOptions(current, first, firstLabel) {
 
 const warningsHTML = L => lookWarnings(L).map(w => `<li><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHTML(w)}</li>`).join("");
 
-/** A small still of the treasure screen, drawn with the same inks. */
+/** A small drawing of each layout for its card (colours of the draft). */
+function layoutArtHTML(id) {
+  const rows = k => Array.from({ length: k }, (_, i) => `<i class="a-row${i === 0 ? " is-best" : ""}" style="--r:${i}"></i>`).join("");
+  if ( id === "manchas" ) {
+    return `<span class="tsl-lay-art tsl-lay-manchas" aria-hidden="true">
+      <i class="a-red">${splashSVG(41, { fingers: 9, reach: 0.6, drops: 6, holes: 0 })}</i>
+      <i class="a-stroke"></i>
+      <i class="a-ink">${splashSVG(42, { fingers: 7, reach: 0.5, drops: 4, holes: 0 })}</i>
+      <i class="a-title"></i>
+    </span>`;
+  }
+  if ( id === "painel" ) {
+    return `<span class="tsl-lay-art tsl-lay-painel" aria-hidden="true"><i class="a-box"><i class="a-head"></i><i class="a-left"><i class="a-total"></i></i>${rows(4)}</i></span>`;
+  }
+  if ( id === "lista" ) {
+    return `<span class="tsl-lay-art tsl-lay-lista" aria-hidden="true"><i class="a-box"><i class="a-head"></i>${rows(5)}<i class="a-total"></i></i></span>`;
+  }
+  const cards = Array.from({ length: 8 }, (_, i) => `<i class="a-card${i === 0 ? " is-best" : ""}" style="--c:${i % 4};--row:${Math.floor(i / 4)}"></i>`).join("");
+  return `<span class="tsl-lay-art tsl-lay-cartas" aria-hidden="true"><i class="a-box"><i class="a-head"></i><i class="a-total"></i>${cards}</i></span>`;
+}
+
+/** The preview: a still of the ink screen, or the real tidy panel on a small virtual screen. */
 function previewHTML(L) {
+  if ( L.layout !== "manchas" ) {
+    return `<section class="tsl-preview is-tidy" aria-label="Prévia">
+      <div class="tsl-pv-screen"><div class="tsr-veil"></div>${tidyHTML(sampleTreasure(), L.layout, { still: true })}</div>
+    </section>`;
+  }
   return `<section class="tsl-preview" aria-label="Prévia">
     <div class="tsl-pv-bg"></div>
     <span class="tsl-pv tsl-pv-red">${splashSVG(71, { fingers: 14, reach: 0.9, drops: 22, holes: 3 })}</span>
@@ -253,8 +333,14 @@ function previewHTML(L) {
   </section>`;
 }
 
-/** A treasure with a bit of everything, the same every time, for "Ver na tela". */
+/** A treasure with a bit of everything, the same every time, for the preview and "Ver na tela". */
+let sample = null;
 function sampleTreasure() {
+  sample ??= findSample();
+  return foundry.utils.deepClone?.(sample) ?? structuredClone(sample);
+}
+
+function findSample() {
   for ( let s = 1; s < 4000; s++ ) {
     const t = generateTreasure({ nd: "12", mode: "dobro", title: "Prévia da aparência", rand: rng(s) });
     const g = displayGroups(t);

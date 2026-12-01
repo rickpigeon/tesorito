@@ -5,6 +5,7 @@
  *  - Fonts for titles and numbers, and for texts: the font embedded in the module (Playfair Display) or any
  *    font Foundry knows, including the ones the GM adds in Foundry's own font settings.
  *  - A size for the titles, for fonts that run wider or narrower than Playfair.
+ *  - How the result is organized (LAYOUTS) and how much movement it has (EFFECTS).
  *
  * The dark and light shades, and the colour of text on each ink, are derived here and set as CSS variables
  * in one <style> element, on every client (the setting's onChange runs everywhere).
@@ -18,6 +19,24 @@ export const DEFAULT_BODY_FONT = "Signika";
 export const SCALE = { min: 70, max: 130, step: 5 };
 const STYLE_ID = `${MODULE_ID}-theme`;
 const SCOPE = ".tsr-screen, .tesorito-app, .tesorito-chat, .tesorito-look";
+
+/**
+ * How the result screen is organized. "manchas" is the ink layout spread over the screen; the others are one
+ * tidy panel in the middle of the screen (screen.mjs, tidyHTML).
+ */
+export const LAYOUTS = {
+  manchas: { label: "Manchas", hint: "Tinta espalhada pela tela inteira: título girado, dinheiro em escada, destaque e espólios em faixas." },
+  painel: { label: "Painel", hint: "Um quadro no centro: dinheiro e valor total à esquerda, destaque e itens à direita." },
+  lista: { label: "Lista", hint: "Uma coluna só, de cima para baixo, com os valores alinhados e o total no fim." },
+  cartas: { label: "Cartas", hint: "Cada item numa carta, em grade, com o dinheiro e o total no alto." }
+};
+
+/** How much the result screen moves. The dice keep their own setting (Animação dos dados). */
+export const EFFECTS = {
+  completos: { label: "Completos", hint: "Respingos, faíscas e entradas com impacto." },
+  discretos: { label: "Discretos", hint: "Sem respingos nem faíscas: tudo entra com um esmaecer suave e o valor conta." },
+  nenhum: { label: "Nenhum", hint: "O resultado aparece pronto, parado, com um único som." }
+};
 
 /** The five colours the GM can change, in the order the window shows them. */
 export const COLOR_ROLES = {
@@ -92,6 +111,8 @@ export const PALETTES = {
 };
 
 export const defaultLook = () => ({
+  layout: "manchas",
+  efeitos: "completos",
   paleta: "rubi",
   cores: { ...PALETTES.rubi.colors },
   titulo: EMBEDDED_FONT,
@@ -176,6 +197,8 @@ export function normLook(raw) {
   }
   const escala = Number(r.escala);
   return {
+    layout: LAYOUTS[r.layout] ? r.layout : d.layout,
+    efeitos: EFFECTS[r.efeitos] ? r.efeitos : d.efeitos,
     paleta,
     cores,
     titulo: cleanFont(r.titulo) || d.titulo,

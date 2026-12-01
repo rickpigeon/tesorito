@@ -10,6 +10,7 @@ import { COINS, COLUMNS, MODES, MODULE_ID, RARITY_RANK, escapeHTML, fmt } from "
 import { allEntries, bestEntry, coinTotals, displayGroups, isEmpty, totalValue } from "./generator.mjs";
 import { percentileFaces } from "./dice.mjs";
 import { D10_SVG, INK_DEFS, brushSVG, iconSVG, splashSVG } from "./ink.mjs";
+import { getLook, normLook } from "./theme.mjs";
 import * as sfx from "./sound.mjs";
 
 const ROOT_ID = "tesorito-screen";
@@ -21,6 +22,8 @@ const STATS_T0 = 800;
 const STATS_STEP = 180;
 const SPOT_T0 = 900;
 const PILLS_T0 = 1200;
+/* The tidy layouts are quicker: the panel fades in, the numbers count, the rows come in one after the other. */
+const TIDY = { t0: 380, count0: 260, countStep: 110, countDur: 650 };
 
 const RARITY_TAG = {
   "magico-maior": "Mágico maior",
@@ -80,8 +83,10 @@ function diceHTML(t, seed) {
   }).join("");
 }
 
-/** The money column of the result: coins by kind, riquezas, and the known value (last, in red). */
-function statRows(t) {
+const modeTagOf = t => (t.mode === "dobro" ? "Dobro ×2" : t.mode === "metade" ? "Metade" : "Padrão");
+
+/** Coins by kind and the riquezas (no total). `short` is the label of the tidy layouts. */
+function moneyRows(t) {
   const halved = t.mode === "metade";
   const coins = coinTotals(t);
   const rows = [];
@@ -92,10 +97,21 @@ function statRows(t) {
   }
   const riq = allEntries(t).filter(e => e.kind === "riqueza");
   if ( riq.length ) {
-    rows.push({ num: riq.reduce((s, e) => s + e.value, 0), unit: "T$", label: riq.length === 1 ? "em 1 riqueza" : `em ${riq.length} riquezas`, tag: halved ? "Metade" : "" });
+    rows.push({
+      num: riq.reduce((s, e) => s + e.value, 0), unit: "T$",
+      label: riq.length === 1 ? "em 1 riqueza" : `em ${riq.length} riquezas`,
+      short: riq.length === 1 ? "1 riqueza" : `${riq.length} riquezas`,
+      tag: halved ? "Metade" : ""
+    });
   }
+  return rows;
+}
+
+/** The money column of the ink layout: coins by kind, riquezas, and the known value (last, in red). */
+function statRows(t) {
+  const rows = moneyRows(t);
   const total = totalValue(t);
-  const modeTag = t.mode === "dobro" ? "Dobro ×2" : t.mode === "metade" ? "Metade" : "Padrão";
+  const modeTag = modeTagOf(t);
   // A single line that already is the whole value (only T$ coins): show it once, as the total.
   if ( rows.length === 1 && rows[0].unit === "T$" && rows[0].num === total ) {
     return [{ ...rows[0], tag: modeTag, total: true }];
@@ -104,7 +120,20 @@ function statRows(t) {
   return rows;
 }
 
-function statsHTML(t, seed) {
+/** A number that counts up on screen (or is already there, when the screen is still). */
+function countHTML(num, still) {
+  const to = Math.round(num * 10) / 10;
+  return `<b class="tsr-count" data-to="${to}">${still ? fmt(to) : "0"}</b>`;
+}
+
+/** Value and detail of an item group (the value leaves the detail and gets its own place). */
+function itemBits(g) {
+  const value = typeof g.value === "number" && g.value > 0 ? `${fmt(g.value)} T$` : "";
+  const detail = value ? String(g.detail ?? "").replace(/ · [\d.,]+ T\$$/, "") : String(g.detail ?? "");
+  return { value, detail };
+}
+
+function statsHTML(t, seed, still) {
   const rows = statRows(t);
   const n = rows.length;
   const dy = n > 1 ? Math.min(11.5, 42 / (n - 1)) : 0;
@@ -114,7 +143,7 @@ function statsHTML(t, seed) {
     const tag = r.tag ? `<span class="tsr-stat-tag"><span class="tsr-stat-tag-brush">${brushSVG(seed + 600 + i, { w: 500, h: 90, dry: 0.3, bristles: 9, spatter: 2 })}</span><span class="tsr-stat-tag-text">${escapeHTML(r.tag)}</span><span class="tsr-star">✦</span></span>` : "";
     return `<li class="tsr-stat${r.total ? " is-total" : ""}" style="--i:${i};left:${x.toFixed(2)}vw;top:${y.toFixed(2)}vh">
       <span class="tsr-stat-main">
-        <span class="tsr-stat-num"><b class="tsr-count" data-to="${Math.round(r.num * 10) / 10}">0</b><em>${escapeHTML(r.unit)}</em></span>
+        <span class="tsr-stat-num">${countHTML(r.num, still)}<em>${escapeHTML(r.unit)}</em></span>
         <span class="tsr-stat-label">${escapeHTML(r.label)}</span>
       </span>
       ${tag}
@@ -124,8 +153,7 @@ function statsHTML(t, seed) {
 
 function pillHTML(g, i, bestId) {
   const best = !!bestId && g.ids.includes(bestId);
-  const value = typeof g.value === "number" && g.value > 0 ? `${fmt(g.value)} T$` : "";
-  const detail = value ? String(g.detail ?? "").replace(/ · [\d.,]+ T\$$/, "") : String(g.detail ?? "");
+  const { value, detail } = itemBits(g);
   return `<li class="tsr-pill tsr-r-${g.rarity}${best ? " is-best" : ""}" style="--i:${i}" data-rank="${RARITY_RANK[g.rarity] ?? 0}">
     <span class="tsr-pill-icon">${iconSVG(g.icon)}</span>
     <span class="tsr-pill-txt"><b>${escapeHTML(g.name)}</b><small>${escapeHTML(detail)}${g.ref ? `<span class="tsr-ref"> · ${escapeHTML(g.ref)}</span>` : ""}</small></span>
@@ -133,11 +161,10 @@ function pillHTML(g, i, bestId) {
   </li>`;
 }
 
-/** Right side: the best thing of the treasure, big. */
-function spotHTML(t, seed) {
+/** The best thing of the treasure: the best item, or the coins, or nothing. */
+function spotData(t) {
   const best = bestEntry(t);
   const total = totalValue(t);
-  let s;
   if ( best ) {
     let detail;
     if ( best.parts?.length ) detail = best.parts.map(p => (p.double ? `${p.name} (conta como 2)` : p.name)).join(", ");
@@ -146,10 +173,15 @@ function spotHTML(t, seed) {
       detail = segs.slice(1).join(" · ") || (best.specific ? segs[0] : "");
     }
     if ( best.value ) detail = `${detail}${detail ? " · " : ""}${fmt(best.value)} T$`;
-    s = { icon: best.icon, rarity: best.rarity, tag: RARITY_TAG[best.rarity] ?? "Item", name: best.name, detail };
+    return { item: true, icon: best.icon, rarity: best.rarity, tag: RARITY_TAG[best.rarity] ?? "Item", name: best.name, detail };
   }
-  else if ( total > 0 ) s = { icon: "moedas", rarity: "moedas", tag: "Moedas", name: `${fmt(total)} T$`, detail: "Só moedas desta vez, e já está ótimo." };
-  else s = { icon: "nada", rarity: "nada", tag: "Nada", name: "O baú estava vazio", detail: "Só poeira, teias e um cheiro estranho." };
+  if ( total > 0 ) return { item: false, icon: "moedas", rarity: "moedas", tag: "Moedas", name: `${fmt(total)} T$`, detail: "Só moedas desta vez, e já está ótimo." };
+  return { item: false, icon: "nada", rarity: "nada", tag: "Nada", name: "O baú estava vazio", detail: "Só poeira, teias e um cheiro estranho." };
+}
+
+/** Right side of the ink layout: the best thing of the treasure, big. */
+function spotHTML(t, seed) {
+  const s = spotData(t);
   return `<section class="tsr-spot tsr-r-${s.rarity}" data-rank="${RARITY_RANK[s.rarity] ?? 0}">
     <div class="tsr-spot-art">
       <span class="tsr-spot-blot">${splashSVG(seed + 700, { fingers: 10, reach: 0.55, drops: 16, holes: 0, wobble: 0.06 })}</span>
@@ -161,7 +193,7 @@ function spotHTML(t, seed) {
   </section>`;
 }
 
-function resultHTML(t, seed, host) {
+function resultHTML(t, seed, host, still) {
   const empty = isEmpty(t);
   const best = bestEntry(t);
   const groups = displayGroups(t).filter(g => g.kind !== "moedas");
@@ -191,7 +223,7 @@ function resultHTML(t, seed, host) {
       <h1 class="tsr-title">${letters}</h1>
       <p class="tsr-ribbon"><span>${escapeHTML(ribbon)}</span></p>
     </header>
-    <ol class="tsr-stats">${statsHTML(t, seed)}</ol>
+    <ol class="tsr-stats">${statsHTML(t, seed, still)}</ol>
     ${spotHTML(t, seed)}
     <section class="tsr-spoils">
       <h2 class="tsr-spoils-title">Espólios${meta ? `<small>${escapeHTML(meta)}</small>` : ""}</h2>
@@ -200,6 +232,112 @@ function resultHTML(t, seed, host) {
     <footer class="tsr-foot">
       <button type="button" class="tsr-continue" data-tsr="continue"><span class="tsr-key">Enter</span><span class="tsr-continue-text">${host ? "Fechar para todos" : "Continuar"}</span></button>
     </footer>`;
+}
+
+/* ---------------- tidy layouts: Painel, Lista, Cartas ---------------- */
+
+function itemRowHTML(g, i, best) {
+  const { value, detail } = itemBits(g);
+  const ref = g.ref ? `<span class="tsr-t-ref">${detail ? " · " : ""}${escapeHTML(g.ref)}</span>` : "";
+  return `<li class="tsr-t-item tsr-r-${g.rarity}${best ? " is-best" : ""}${value ? "" : " no-val"}" style="--i:${i}" data-rank="${RARITY_RANK[g.rarity] ?? 0}">
+    <span class="tsr-t-icon">${iconSVG(g.icon)}</span>
+    <span class="tsr-t-txt"><b>${escapeHTML(g.name)}</b>${detail || ref ? `<small>${escapeHTML(detail)}${ref}</small>` : ""}</span>
+    <span class="tsr-t-lead"></span>
+    <span class="tsr-t-val">${value}</span>
+    <span class="tsr-t-qty">×${g.qty}</span>
+  </li>`;
+}
+
+function itemCardHTML(g, i, best) {
+  const { value, detail } = itemBits(g);
+  const ref = g.ref ? `<span class="tsr-t-ref">${detail ? " · " : ""}${escapeHTML(g.ref)}</span>` : "";
+  return `<li class="tsr-t-card tsr-r-${g.rarity}${best ? " is-best" : ""}" style="--i:${i}" data-rank="${RARITY_RANK[g.rarity] ?? 0}">
+    <div class="tsr-t-card-top"><span class="tsr-t-icon">${iconSVG(g.icon)}</span><span class="tsr-t-rar">${escapeHTML(RARITY_TAG[g.rarity] ?? "Item")}</span></div>
+    ${best ? `<span class="tsr-t-star">Destaque</span>` : ""}
+    <b class="tsr-t-card-name">${escapeHTML(g.name)}</b>
+    ${detail || ref ? `<small class="tsr-t-card-detail">${escapeHTML(detail)}${ref}</small>` : ""}
+    <div class="tsr-t-card-foot"><span class="tsr-t-val">${value}</span><span class="tsr-t-qty">×${g.qty}</span></div>
+  </li>`;
+}
+
+/**
+ * The result in one tidy panel in the middle of the screen.
+ * @param {object} t
+ * @param {"painel"|"lista"|"cartas"} layout
+ * @param {object} [o]
+ * @param {boolean} [o.host]   "Fechar para todos"
+ * @param {boolean} [o.still]  numbers already in place (no count-up): no effects, and the look window's preview
+ */
+export function tidyHTML(t, layout, { host = false, still = false } = {}) {
+  const empty = isEmpty(t);
+  const best = bestEntry(t);
+  const spot = spotData(t);
+  const groups = displayGroups(t).filter(g => g.kind !== "moedas");
+  const bi = best ? groups.findIndex(g => g.ids.includes(best.id)) : -1;
+  if ( bi > 0 ) groups.unshift(groups.splice(bi, 1)[0]);
+  const isBest = g => !!best && g.ids.includes(best.id);
+  const n = groups.length;
+  const coins = moneyRows(t);
+  const kicker = [`ND ${t.nd}`, t.title].filter(Boolean).join(" · ");
+  const meta = [t.rolledBy ? `rolado por ${t.rolledBy}` : "", ...t.checks.map(c => `${COLUMNS[c.column]?.short ?? c.column} d% ${c.roll}`)].filter(Boolean).join(" · ");
+
+  const head = side => `<header class="tsr-t-head">
+      <div class="tsr-t-titles">
+        <p class="tsr-t-kicker">${escapeHTML(kicker)}</p>
+        <h1 class="tsr-t-title">${empty ? "Nada" : "Tesouro"}</h1>
+      </div>
+      ${side}
+    </header>`;
+  const mode = `<span class="tsr-t-mode">${escapeHTML(modeTagOf(t))}</span>`;
+  const total = `<div class="tsr-t-total"><span class="tsr-t-total-lbl">Valor conhecido</span><span class="tsr-t-lead"></span><span class="tsr-t-total-val">${countHTML(totalValue(t), still)}<em>T$</em></span></div>`;
+  const coinList = coins.length
+    ? `<ul class="tsr-t-coins">${coins.map((r, i) => `<li class="tsr-t-coin" style="--i:${i}">
+        <span class="tsr-t-coin-lbl">${escapeHTML(r.short ?? r.label)}</span><span class="tsr-t-lead"></span>
+        <span class="tsr-t-coin-val">${countHTML(r.num, still)}<em>${escapeHTML(r.unit)}</em></span>${r.tag ? `<small class="tsr-t-coin-tag">${escapeHTML(r.tag)}</small>` : ""}
+      </li>`).join("")}</ul>`
+    : `<p class="tsr-t-none">Nenhuma moeda.</p>`;
+  const noItems = `<p class="tsr-t-none">${empty ? "Nada nas duas colunas: só poeira, teias e um cheiro estranho." : "Nenhum item. Só dinheiro desta vez."}</p>`;
+  const itemsHead = `<h2 class="tsr-t-h">Itens${n ? ` <small>${n}</small>` : ""}</h2>`;
+  const foot = `<footer class="tsr-t-foot">
+      <p class="tsr-t-meta">${escapeHTML(meta)}</p>
+      <button type="button" class="tsr-continue" data-tsr="continue"><span class="tsr-key">Enter</span><span class="tsr-continue-text">${host ? "Fechar para todos" : "Continuar"}</span></button>
+    </footer>`;
+  const rank = RARITY_RANK[spot.rarity] ?? 0;
+  const open = `<div class="tsr-tidy tsr-t-${layout}" data-rank="${rank}">`;
+
+  if ( layout === "lista" ) {
+    return `${open}
+      ${head(mode)}
+      <div class="tsr-t-scroll">
+        <section class="tsr-t-sec"><h2 class="tsr-t-h">Dinheiro</h2>${coinList}</section>
+        <section class="tsr-t-sec">${itemsHead}${n ? `<ol class="tsr-t-items${n > 6 ? " is-compact" : ""}">${groups.map((g, i) => itemRowHTML(g, i, isBest(g))).join("")}</ol>` : noItems}</section>
+      </div>
+      ${total}
+      ${foot}
+    </div>`;
+  }
+  if ( layout === "cartas" ) {
+    return `${open}
+      ${head(`<div class="tsr-t-side">${mode}${total}</div>`)}
+      ${coins.length ? `<div class="tsr-t-strip">${coinList}</div>` : ""}
+      <div class="tsr-t-scroll">${n ? `<ol class="tsr-t-cards${n > 12 ? " is-many" : ""}">${groups.map((g, i) => itemCardHTML(g, i, isBest(g))).join("")}</ol>` : noItems}</div>
+      ${foot}
+    </div>`;
+  }
+  const spotBox = spot.item ? `<section class="tsr-t-spot tsr-r-${spot.rarity}">
+      <span class="tsr-t-icon">${iconSVG(spot.icon)}</span>
+      <p class="tsr-t-spot-tag">Destaque · ${escapeHTML(spot.tag)}</p>
+      <h2 class="tsr-t-spot-name">${escapeHTML(spot.name)}</h2>
+      ${spot.detail ? `<p class="tsr-t-spot-detail">${escapeHTML(spot.detail)}</p>` : ""}
+    </section>` : "";
+  return `${open}
+    ${head(mode)}
+    <div class="tsr-t-body">
+      <section class="tsr-t-money"><h2 class="tsr-t-h">Dinheiro</h2>${coinList}${total}</section>
+      <section class="tsr-t-loot">${spotBox}${itemsHead}${n ? `<ol class="tsr-t-items${n > 7 ? " is-compact" : ""}${n > 12 ? " is-two" : ""}">${groups.map((g, i) => itemRowHTML(g, i, isBest(g))).join("")}</ol>` : noItems}</section>
+    </div>
+    ${foot}
+  </div>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -232,35 +370,40 @@ export const currentId = () => current?.id ?? null;
  * @param {Function} [opts.onClose]    called once when this screen closes (by the button, Esc or remotely)
  * @param {boolean} [opts.skipDice]    straight to the result
  * @param {object} [opts.vars]         CSS variables for this screen only (the look window's preview)
+ * @param {object} [opts.look]         a look (theme.mjs) instead of the saved one: layout and effects (the preview)
  */
 export function playTreasure(t, opts = {}) {
   closeTreasure(null, { instant: true });
+  const look = normLook(opts.look ?? getLook());
+  const tidy = look.layout !== "manchas";
   const seed = seedOf(t.id);
   const reduced = reducedMotion();
+  const still = reduced || look.efeitos === "nenhum";
   const quick = quickMode() || reduced || !!opts.skipDice;
   const root = document.createElement("div");
   root.id = ROOT_ID;
-  root.className = `tsr-screen tsr-phase-dice${reduced ? " tsr-reduced" : ""}${isEmpty(t) ? " is-empty" : ""}`;
+  root.className = `tsr-screen tsr-phase-dice tsr-layout-${look.layout} tsr-fx-${look.efeitos}${tidy ? " is-tidy" : ""}${reduced ? " tsr-reduced" : ""}${isEmpty(t) ? " is-empty" : ""}`;
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-modal", "true");
   root.setAttribute("aria-label", "Tesouro");
   const groups = Math.max(1, displayGroups(t).filter(g => g.kind !== "moedas").length);
-  const step = groups > 10 ? 70 : groups > 5 ? 90 : 120;
-  root.style.setProperty("--t0", reduced ? "0ms" : `${PILLS_T0}ms`);
-  root.style.setProperty("--step", reduced ? "0ms" : `${step}ms`);
+  const step = tidy ? (groups > 10 ? 45 : groups > 5 ? 60 : 80) : (groups > 10 ? 70 : groups > 5 ? 90 : 120);
+  root.style.setProperty("--t0", still ? "0ms" : `${tidy ? TIDY.t0 : PILLS_T0}ms`);
+  root.style.setProperty("--step", still ? "0ms" : `${step}ms`);
   root.style.setProperty("--n", String(groups));
   for ( const [k, v] of Object.entries(opts.vars ?? {}) ) root.style.setProperty(k, v);
+  const result = tidy ? tidyHTML(t, look.layout, { host: !!opts.host, still }) : resultHTML(t, seed, !!opts.host, still);
   root.innerHTML = `${INK_DEFS}
     <div class="tsr-veil"></div>
     <div class="tsr-stage tsr-dice-stage">${diceHTML(t, seed)}</div>
-    <div class="tsr-wipe">${splashSVG(seed + 51, { fingers: 14, reach: 0.9, drops: 30 })}</div>
-    <div class="tsr-stage tsr-result-stage">${resultHTML(t, seed, !!opts.host)}</div>
+    ${tidy ? "" : `<div class="tsr-wipe">${splashSVG(seed + 51, { fingers: 14, reach: 0.9, drops: 30 })}</div>`}
+    <div class="tsr-stage tsr-result-stage">${result}</div>
     <p class="tsr-hint">Clique para pular</p>`;
   document.body.append(root);
 
   const state = {
     id: t.id, t, root, host: !!opts.host, onClose: opts.onClose ?? null, onResult: opts.onResult ?? null, quick, reduced,
-    timers: [], intervals: [], anims: [], phase: "dice", done: false, resolve: null
+    look, tidy, still, timers: [], intervals: [], anims: [], phase: "dice", done: false, resolve: null
   };
   current = state;
   const done = new Promise(resolve => { state.resolve = resolve; });
@@ -408,29 +551,35 @@ function showResult(state) {
       console.error(`${MODULE_ID} |`, err);
     }
   }
-  if ( !state.reduced ) flingDrops(root);
+  const fx = state.look.efeitos;
+  const still = state.still;
+  const sparks = !state.reduced && fx === "completos";
+  if ( sparks && !state.tidy ) flingDrops(root);
 
-  const r = state.reduced;
-  const t0 = r ? 0 : PILLS_T0;
+  const t0 = parseFloat(root.style.getPropertyValue("--t0")) || 0;
   const step = parseFloat(root.style.getPropertyValue("--step")) || 0;
-  // The money column counts up, one line after the other.
-  [...root.querySelectorAll(".tsr-stat .tsr-count")].forEach((el, i) => {
-    countUp(state, el, Number(el.dataset.to) || 0, r ? 0 : STATS_T0 + i * STATS_STEP + 120, r ? 1 : 750);
-  });
-  // The spotlight.
-  const spot = root.querySelector(".tsr-spot");
-  if ( spot ) {
-    const rank = Number(spot.dataset.rank) || 0;
-    schedule(state, r ? 0 : SPOT_T0 + 250, () => {
-      if ( rank >= 4 ) sfx.fanfare(rank);
-      else sfx.chime(0, rank);
-      if ( !r ) burst(spot.querySelector(".tsr-spot-art") ?? spot, Math.max(rank, 3));
+  // The money counts up, one number after the other (a still screen has them in place already).
+  if ( !still ) {
+    const c = state.tidy ? TIDY : { count0: STATS_T0 + 120, countStep: STATS_STEP, countDur: 750 };
+    [...root.querySelectorAll(".tsr-result-stage .tsr-count")].forEach((el, i) => {
+      countUp(state, el, Number(el.dataset.to) || 0, c.count0 + i * c.countStep, c.countDur);
     });
   }
-  // The spoils, one chime each.
-  const pills = [...root.querySelectorAll(".tsr-pill")];
-  pills.forEach((pill, i) => schedule(state, t0 + i * step + 100, () => sfx.chime(i + 1, Number(pill.dataset.rank) || 0)));
-  schedule(state, t0 + pills.length * step + 300, () => root.querySelector(".tsr-continue")?.focus({ preventScroll: true }));
+  // The best thing: a fanfare (or a chime) and, with full effects, sparks.
+  const spot = state.tidy ? root.querySelector(".tsr-tidy") : root.querySelector(".tsr-spot");
+  if ( spot ) {
+    const rank = Number(spot.dataset.rank) || 0;
+    const art = state.tidy ? root.querySelector(".tsr-t-spot .tsr-t-icon, .is-best .tsr-t-icon") : spot.querySelector(".tsr-spot-art") ?? spot;
+    schedule(state, still ? 0 : state.tidy ? t0 + 150 : SPOT_T0 + 250, () => {
+      if ( rank >= 4 ) sfx.fanfare(rank);
+      else sfx.chime(0, rank);
+      if ( sparks && art ) burst(art, Math.max(rank, 3));
+    });
+  }
+  // The spoils, one chime each (a still screen plays only the one above).
+  const items = [...root.querySelectorAll(".tsr-pill, .tsr-t-item, .tsr-t-card")];
+  if ( !still ) items.forEach((el, i) => schedule(state, t0 + i * step + 100, () => sfx.chime(i + 1, Number(el.dataset.rank) || 0)));
+  schedule(state, t0 + items.length * step + 300, () => root.querySelector(".tsr-continue")?.focus({ preventScroll: true }));
 }
 
 function countUp(state, el, to, delay, dur) {
@@ -511,13 +660,23 @@ let promptState = null;
 export function showPrompt({ requestId, nd, mode, title, gmName }, { onRoll, onDismiss } = {}) {
   hidePrompt();
   const seed = seedOf(requestId);
+  const look = getLook();
+  const tidy = look.layout !== "manchas";
   const root = document.createElement("div");
   root.id = PROMPT_ID;
-  root.className = "tsr-screen tsr-prompt";
+  root.className = `tsr-screen tsr-prompt tsr-layout-${look.layout} tsr-fx-${look.efeitos}${tidy ? " is-tidy" : ""}`;
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Rolar o tesouro");
   const sub = [`ND ${nd}`, MODES[mode]?.label, title].filter(Boolean).join(" · ");
-  root.innerHTML = `${INK_DEFS}
+  root.innerHTML = tidy ? `
+    <div class="tsr-veil"></div>
+    <div class="tsr-t-prompt">
+      <p class="tsr-t-kicker">${escapeHTML(gmName || "O mestre")} pede que você role</p>
+      <h2 class="tsr-t-title">O tesouro!</h2>
+      <p class="tsr-t-prompt-sub">${escapeHTML(sub)}</p>
+      <button type="button" class="tsr-t-roll" data-tsr="roll"><span class="tsr-roll-die">${D10_SVG}</span> Rolar os dados</button>
+      <button type="button" class="tsr-later" data-tsr="later">Agora não</button>
+    </div>` : `${INK_DEFS}
     <div class="tsr-veil"></div>
     <div class="tsr-ink tsr-ink-red">${splashSVG(seed + 2, { fingers: 9, reach: 1, drops: 18 })}</div>
     <div class="tsr-ink tsr-ink-black">${splashSVG(seed + 3, { fingers: 12, reach: 0.8, drops: 24, holes: 4 })}</div>

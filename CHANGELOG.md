@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.0
+
+**Organização da tela do tesouro** (Aparência, vale para todos)
+- **Manchas**: a tela de antes, com a tinta espalhada.
+- **Painel**: um quadro no centro, com o dinheiro e o valor total à esquerda e o destaque e os itens à direita.
+- **Lista**: uma coluna só, com os valores alinhados por pontilhado e o total no fim.
+- **Cartas**: uma carta por item, em grade, com o dinheiro e o total no alto.
+- Nos três arranjos novos, a tela do jogador ("O tesouro!") também vira um quadro simples, e o d% dos dados aparece num retângulo liso.
+- O melhor item vem primeiro e marcado. Com muitos itens, as linhas ficam mais compactas para caber na tela.
+
+**Efeitos**
+- **Completos**: respingos, faíscas e entradas com impacto, como antes.
+- **Discretos**: sem respingos, faíscas nem a explosão de tinta entre os dados e o resultado. Tudo entra com um esmaecer suave e o valor conta.
+- **Nenhum**: o resultado aparece pronto, parado, com um único som.
+- Os dados continuam com a opção "Animação dos dados" de cada um.
+
+A prévia da janela Aparência mostra a organização escolhida, e "Ver na tela" usa a organização e os efeitos do rascunho.
+
 ## 1.0.1
 
 - Corrige o erro "Cannot set property form" ao abrir a janela do mestre no Foundry v13.

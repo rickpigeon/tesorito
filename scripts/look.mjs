@@ -1,18 +1,18 @@
 /**
- * Tesorito: "Aparência" window (GM). Pick how the result is organized and how much it moves, a ready palette
- * or five colours of your own, the fonts and the size of the titles. The preview at the top follows every
+ * Tesorito: "Aparência" window (GM). Pick how the result is organized and how much it moves, how it comes in,
+ * a ready palette or five colours of your own, the fonts and the size of the titles. The preview at the top follows every
  * change; "Ver na tela" plays a sample treasure on this screen only; "Salvar para todos" stores it in the
  * world setting, and every client restyles.
  * Plain ApplicationV2 (HTML built here, no Handlebars). Opens from the module settings or the GM window.
  */
 import { MODULE_TITLE, RARITY_RANK, escapeHTML, rng } from "./constants.mjs";
 import {
-  COLOR_ROLES, CUSTOM, EFFECTS, EMBEDDED_FONT, DEFAULT_BODY_FONT, LAYOUTS, PALETTES, SCALE,
-  defaultLook, fontChoices, getLook, isHex, lookWarnings, normLook, saveLook, themeVars, varsStyle
+  COLOR_ROLES, CUSTOM, CUSTOM_FONTS_ID, EFFECTS, EMBEDDED_FONT, DEFAULT_BODY_FONT, ENTRANCES, FAMILIES, LAYOUTS, PALETTES, SCALE,
+  customFonts, customFontsModule, defaultLook, entranceOf, familyOf, fontChoices, getLook, isHex, lively, lookWarnings, normLook, saveLook, themeVars, varsStyle
 } from "./theme.mjs";
-import { brushSVG, iconSVG, splashSVG } from "./ink.mjs";
+import { INK_DEFS, brushSVG, burstSVG, iconSVG, splashSVG } from "./ink.mjs";
 import { bestEntry, displayGroups, generateTreasure } from "./generator.mjs";
-import { playTreasure, tidyHTML } from "./screen.mjs";
+import { neatHTML, playTreasure, tidyHTML } from "./screen.mjs";
 import { guard, guardActions } from "./errors.mjs";
 
 const { ApplicationV2 } = foundry.applications.api;
@@ -29,18 +29,23 @@ export class LookApp extends ApplicationV2 {
   /** Keeps the tidy preview scaled to its box when the window is resized. */
   #resize = null;
 
+  /** The palette in use before the Rebelde layout switched to its own (given back when leaving it). */
+  #paletteBeforeRebel = null;
+
   static DEFAULT_OPTIONS = {
     classes: ["tesorito-look"],
     window: { title: "Tesorito: aparência", icon: "fa-solid fa-palette", resizable: true },
-    position: { width: 640, height: 800 },
+    position: { width: 660, height: 820 },
     actions: guardActions({
       layout: LookApp.#onLayout,
       effects: LookApp.#onEffects,
+      entry: LookApp.#onEntry,
       palette: LookApp.#onPalette,
       reset: LookApp.#onReset,
       preview: LookApp.#onPreview,
       save: LookApp.#onSave,
-      fonts: LookApp.#onFonts
+      fonts: LookApp.#onFonts,
+      customFonts: LookApp.#onCustomFonts
     })
   };
 
@@ -78,17 +83,20 @@ export class LookApp extends ApplicationV2 {
       ${previewHTML(L)}
       <div class="tsl-body">
         <h3>Organização</h3>
-        <div class="tsl-layouts">${Object.entries(LAYOUTS).map(([id, x]) => `
-          <button type="button" class="tsl-lay${L.layout === id ? " is-on" : ""}" data-action="layout" data-layout="${id}" data-tooltip="${escapeHTML(x.hint)}" aria-pressed="${L.layout === id}">
-            ${layoutArtHTML(id)}<b>${escapeHTML(x.label)}</b>
+        ${Object.values(FAMILIES).map(f => `<p class="tsl-family">${escapeHTML(f.label)}</p>
+        <div class="tsl-layouts">${f.layouts.map(id => `
+          <button type="button" class="tsl-lay${L.layout === id ? " is-on" : ""}" data-action="layout" data-layout="${id}" data-tooltip="${escapeHTML(LAYOUTS[id].hint)}" aria-pressed="${L.layout === id}">
+            ${layoutArtHTML(id)}<b>${escapeHTML(LAYOUTS[id].label)}</b>
           </button>`).join("")}
-        </div>
-        <p class="tsl-hint">${escapeHTML(LAYOUTS[L.layout].hint)}</p>
+        </div>`).join("")}
+        <p class="tsl-hint tsl-lay-hint">${escapeHTML(LAYOUTS[L.layout].hint)}</p>
         <h3>Efeitos</h3>
         <div class="tsl-fx" role="group" aria-label="Efeitos">${Object.entries(EFFECTS).map(([id, x]) => `
           <button type="button" class="${L.efeitos === id ? "is-on" : ""}" data-action="effects" data-fx="${id}" aria-pressed="${L.efeitos === id}">${escapeHTML(x.label)}</button>`).join("")}
         </div>
         <p class="tsl-hint tsl-fx-hint">${escapeHTML(EFFECTS[L.efeitos].hint)} Os dados rolam do mesmo jeito; para eles aparecerem já parados, cada um escolhe "Animação dos dados: rápida" nas configurações do módulo.</p>
+        <h3>Entrada do resultado</h3>
+        ${entryHTML(L)}
         <h3>Paleta</h3>
         <div class="tsl-palettes">${Object.entries(PALETTES).map(([id, p]) => paletteHTML(id, p.label, p.hint, p.colors, L.paleta === id)).join("")}
           ${paletteHTML(CUSTOM, "Personalizada", "As cores que você escolher abaixo.", L.cores, L.paleta === CUSTOM)}</div>
@@ -119,11 +127,11 @@ export class LookApp extends ApplicationV2 {
             <input type="range" data-scale min="${SCALE.min}" max="${SCALE.max}" step="${SCALE.step}" value="${L.escala}">
             <output>${L.escala}%</output>
           </label>
-          <p class="tsl-hint">Fontes mais largas ou mais estreitas que a Playfair pedem um ajuste no tamanho. Para usar outra fonte, adicione-a nas <a data-action="fonts">fontes do Foundry</a>: ela aparece nas listas acima. Todos os jogadores precisam ter a fonte; quem não tiver vê a Playfair.</p>
+          <p class="tsl-hint tsl-font-hint">${fontHintHTML()}</p>
         </div>
       </div>
       <footer class="tsl-foot">
-        <button type="button" data-action="reset" data-tooltip="Volta para Manchas, efeitos completos, a paleta Rubi e as fontes do módulo (salve para valer)"><i class="fa-solid fa-rotate-left"></i> Padrão</button>
+        <button type="button" data-action="reset" data-tooltip="Volta para Manchas, efeitos completos, entrada automática, a paleta Rubi e as fontes do módulo (salve para valer)"><i class="fa-solid fa-rotate-left"></i> Padrão</button>
         <button type="button" data-action="preview" data-tooltip="Um tesouro de exemplo com esta aparência, só na sua tela"><i class="fa-solid fa-eye"></i> Ver na tela</button>
         <button type="button" class="tsl-primary" data-action="save"><i class="fa-solid fa-floppy-disk"></i> Salvar para todos</button>
       </footer>
@@ -216,15 +224,35 @@ export class LookApp extends ApplicationV2 {
 
   /* ---------------- actions ---------------- */
 
+  /**
+   * Rebelde comes with its own palette: picking it switches to the Rebelde palette (unless the colours are the
+   * GM's own), and leaving it gives the earlier palette back if Rebelde is still the one in use.
+   */
   static async #onLayout(event, target) {
-    if ( !LAYOUTS[target.dataset.layout] ) return;
-    this.draft = normLook({ ...this.draft, layout: target.dataset.layout });
+    const layout = target.dataset.layout;
+    if ( !LAYOUTS[layout] || layout === this.draft.layout ) return;
+    const next = { ...this.draft, layout };
+    if ( layout === "rebelde" && this.draft.paleta !== CUSTOM && this.draft.paleta !== "rebelde" ) {
+      this.#paletteBeforeRebel = this.draft.paleta;
+      next.paleta = "rebelde";
+    }
+    else if ( this.draft.layout === "rebelde" && this.draft.paleta === "rebelde" ) {
+      next.paleta = this.#paletteBeforeRebel ?? "rubi";
+      this.#paletteBeforeRebel = null;
+    }
+    this.draft = normLook(next);
     this.render();
   }
 
   static async #onEffects(event, target) {
     if ( !EFFECTS[target.dataset.fx] ) return;
     this.draft = normLook({ ...this.draft, efeitos: target.dataset.fx });
+    this.render();
+  }
+
+  static async #onEntry(event, target) {
+    if ( !ENTRANCES[target.dataset.entry] ) return;
+    this.draft = normLook({ ...this.draft, entrada: target.dataset.entry });
     this.render();
   }
 
@@ -237,6 +265,7 @@ export class LookApp extends ApplicationV2 {
 
   static async #onReset() {
     this.draft = defaultLook();
+    this.#paletteBeforeRebel = null;
     this.render();
   }
 
@@ -254,6 +283,15 @@ export class LookApp extends ApplicationV2 {
     const FontConfig = foundry.applications.settings?.menus?.FontConfig;
     if ( !FontConfig ) throw new Error("Esta versão do Foundry não tem a janela de fontes.");
     new FontConfig().render({ force: true });
+  }
+
+  /** Open StarDust's Custom Fonts' own window (a FormApplication registered as a settings menu). */
+  static async #onCustomFonts() {
+    const mod = customFontsModule();
+    if ( !mod ) throw new Error("O módulo Custom Fonts não está ativo neste mundo.");
+    const menu = game.settings.menus?.get?.(`${CUSTOM_FONTS_ID}.fontSettings`);
+    if ( typeof menu?.type !== "function" ) throw new Error(`Não achei a janela de fontes do ${mod.title}.`);
+    new menu.type().render(true);
   }
 }
 
@@ -274,18 +312,75 @@ function paletteHTML(id, label, hint, colors, on) {
   </button>`;
 }
 
+/** The font list: the module's own font first, then the Custom Fonts ones (if that module is active), then Foundry's. */
 function fontOptions(current, first, firstLabel) {
-  const known = fontChoices().filter(n => n !== first);
-  const names = current && current !== first && !known.includes(current) ? [current, ...known] : known;
+  const custom = customFonts().filter(n => n !== first);
+  const core = fontChoices().filter(n => n !== first && !custom.includes(n));
   const opt = (value, label) => `<option value="${escapeHTML(value)}"${value === current ? " selected" : ""}>${escapeHTML(label)}</option>`;
-  return [opt(first, firstLabel), ...names.map(n => opt(n, known.includes(n) ? n : `${n} (não encontrada)`))].join("");
+  const group = (label, names) => !names.length ? "" : !label ? names.map(n => opt(n, n)).join("")
+    : `<optgroup label="${escapeHTML(label)}">${names.map(n => opt(n, n)).join("")}</optgroup>`;
+  const missing = current && current !== first && !custom.includes(current) && !core.includes(current) ? opt(current, `${current} (não encontrada)`) : "";
+  const mod = customFontsModule();
+  return [
+    opt(first, firstLabel),
+    missing,
+    mod ? group(`${mod.title ?? "Custom Fonts"}`, custom) : "",
+    group(custom.length ? "Fontes do Foundry" : "", core)
+  ].join("");
+}
+
+/** The line under the font lists: where to add more fonts. */
+function fontHintHTML() {
+  const mod = customFontsModule();
+  const where = mod
+    ? `nas <a data-action="fonts">fontes do Foundry</a> ou no <a data-action="customFonts">${escapeHTML(mod.title ?? "Custom Fonts")}</a>`
+    : `nas <a data-action="fonts">fontes do Foundry</a>`;
+  return `Fontes mais largas ou mais estreitas que a Playfair pedem um ajuste no tamanho. Para usar outra fonte, adicione-a ${where}: ela aparece nas listas acima assim que for salva. Se a fonte faltar em algum computador, ali aparece a Playfair.`;
 }
 
 const warningsHTML = L => lookWarnings(L).map(w => `<li><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHTML(w)}</li>`).join("");
 
+/** The entrance picker (only with Completos or Intensos: the calm effects have no transition). */
+function entryHTML(L) {
+  if ( !lively(L.efeitos) ) {
+    return `<p class="tsl-hint">Com efeitos ${escapeHTML(EFFECTS[L.efeitos].label.toLowerCase())}, o resultado aparece sem transição. Escolha Completos ou Intensos para ter uma entrada.</p>`;
+  }
+  const now = L.entrada === "auto" ? ` Com ${escapeHTML(LAYOUTS[L.layout].label)}, a automática é: ${escapeHTML(ENTRANCES[entranceOf(L)].label)}.` : "";
+  return `<div class="tsl-fx tsl-entry" role="group" aria-label="Entrada do resultado">${Object.entries(ENTRANCES).map(([id, x]) => `
+      <button type="button" class="${L.entrada === id ? "is-on" : ""}" data-action="entry" data-entry="${id}" data-tooltip="${escapeHTML(x.hint)}" aria-pressed="${L.entrada === id}">${escapeHTML(x.label)}</button>`).join("")}
+    </div>
+    <p class="tsl-hint tsl-fx-hint">${escapeHTML(ENTRANCES[L.entrada].hint)}${now} Use "Ver na tela" para ver a entrada.</p>`;
+}
+
 /** A small drawing of each layout for its card (colours of the draft). */
 function layoutArtHTML(id) {
   const rows = k => Array.from({ length: k }, (_, i) => `<i class="a-row${i === 0 ? " is-best" : ""}" style="--r:${i}"></i>`).join("");
+  if ( id === "faixas" ) {
+    return `<span class="tsl-lay-art tsl-lay-faixas" aria-hidden="true">
+      <i class="a-band">${brushSVG(44, { w: 400, h: 60, dry: 0.2, bristles: 9, spatter: 2 })}</i><i class="a-title"></i>
+      <i class="a-coin" style="--r:0"></i><i class="a-coin" style="--r:1"></i><i class="a-total"></i>
+      <i class="a-spot"></i>${rows(3)}
+    </span>`;
+  }
+  if ( id === "respingos" ) {
+    const tiles = ["var(--tsr-gold)", "#9047d8", "#3a8fd0", "#3aa36b", "#8a7a66"]
+      .map((c, i) => `<i class="a-tile${i === 0 ? " is-best" : ""}" style="--c:${i};color:${c}">${splashSVG(50 + i, { fingers: 7, reach: 0.4, drops: 4, holes: 0 })}</i>`).join("");
+    return `<span class="tsl-lay-art tsl-lay-respingos" aria-hidden="true">
+      <i class="a-title">${splashSVG(45, { fingers: 9, reach: 0.5, drops: 5, holes: 0 })}</i>
+      <i class="a-coin" style="--r:0">${splashSVG(46, { fingers: 6, reach: 0.3, drops: 2, holes: 0 })}</i>
+      <i class="a-coin" style="--r:1">${splashSVG(47, { fingers: 6, reach: 0.3, drops: 2, holes: 0 })}</i>
+      <i class="a-total">${splashSVG(48, { fingers: 8, reach: 0.4, drops: 3, holes: 0 })}</i>
+      ${tiles}
+    </span>`;
+  }
+  if ( id === "rebelde" ) {
+    const bars = Array.from({ length: 4 }, (_, i) => `<i class="a-bar${i === 0 ? " is-best" : ""}" style="--r:${i}"></i>`).join("");
+    return `<span class="tsl-lay-art tsl-lay-rebelde" aria-hidden="true">
+      <i class="a-wedge"></i><i class="a-letters"><b></b><b></b><b></b><b></b></i>
+      <i class="a-money"></i><i class="a-star">${burstSVG(49, { spikes: 12, inner: 0.68 })}</i>
+      <i class="a-spot"></i>${bars}
+    </span>`;
+  }
   if ( id === "manchas" ) {
     return `<span class="tsl-lay-art tsl-lay-manchas" aria-hidden="true">
       <i class="a-red">${splashSVG(41, { fingers: 9, reach: 0.6, drops: 6, holes: 0 })}</i>
@@ -304,11 +399,15 @@ function layoutArtHTML(id) {
   return `<span class="tsl-lay-art tsl-lay-cartas" aria-hidden="true"><i class="a-box"><i class="a-head"></i><i class="a-total"></i>${cards}</i></span>`;
 }
 
-/** The preview: a still of the ink screen, or the real tidy panel on a small virtual screen. */
+/** The preview: a still of the Manchas screen, or the real screen of the other layouts on a small virtual screen. */
 function previewHTML(L) {
   if ( L.layout !== "manchas" ) {
+    const t = sampleTreasure();
+    const inner = familyOf(L.layout) === "quadro"
+      ? `<div class="tsr-veil"></div>${tidyHTML(t, L.layout, { still: true })}`
+      : `${INK_DEFS}${neatHTML(t, L.layout, { still: true })}`;
     return `<section class="tsl-preview is-tidy" aria-label="Prévia">
-      <div class="tsl-pv-screen"><div class="tsr-veil"></div>${tidyHTML(sampleTreasure(), L.layout, { still: true })}</div>
+      <div class="tsl-pv-screen">${inner}</div>
     </section>`;
   }
   return `<section class="tsl-preview" aria-label="Prévia">

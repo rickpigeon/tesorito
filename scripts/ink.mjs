@@ -144,6 +144,21 @@ export function brushSVG(seed, opts = {}, cls = "") {
   return `<svg class="${escapeHTML(cls)}" viewBox="0 ${f(-padY)} ${b.w} ${f(b.h + padY * 2)}" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="${b.d}"/></svg>`;
 }
 
+/**
+ * A jagged starburst around (0, 0), radius 100 (the total of the Rebelde layout). Points and notches get a
+ * little random length so it looks cut by hand.
+ */
+export function burstSVG(seed, { spikes = 16, inner = 0.7, jag = 0.2 } = {}) {
+  const R = rng(seed);
+  const pts = [];
+  for ( let i = 0; i < spikes * 2; i++ ) {
+    const a = (i / (spikes * 2)) * TAU - Math.PI / 2 + (R() - 0.5) * (Math.PI / spikes) * 0.35;
+    const r = i % 2 === 0 ? 100 * (1 - R() * jag) : 100 * inner * (1 - R() * jag * 0.6);
+    pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+  }
+  return `<svg viewBox="-100 -100 200 200" aria-hidden="true" focusable="false"><path d="${poly(pts)}"/></svg>`;
+}
+
 /** Shared SVG filters (dry-brush grain and rough edges). Put once in the overlay. */
 export const INK_DEFS = `<svg class="tsr-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>
   <filter id="tesorito-dry" x="-2%" y="-30%" width="104%" height="160%" color-interpolation-filters="sRGB">

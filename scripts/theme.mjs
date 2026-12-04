@@ -21,22 +21,61 @@ const STYLE_ID = `${MODULE_ID}-theme`;
 const SCOPE = ".tsr-screen, .tesorito-app, .tesorito-chat, .tesorito-look";
 
 /**
- * How the result screen is organized. "manchas" is the ink layout spread over the screen; the others are one
- * tidy panel in the middle of the screen (screen.mjs, tidyHTML).
+ * How the result screen is organized, in three families (screen.mjs):
+ *  - "manchas": the ink spread over the whole screen (resultHTML);
+ *  - "tinta": ink screens with the rewards in a grid (neatHTML): Faixas, Respingos, Rebelde;
+ *  - "quadro": one tidy panel in the middle of the screen, no ink (tidyHTML): Painel, Lista, Cartas.
+ * `entrada` is the entrance the layout uses when the GM leaves it on "Automática".
  */
 export const LAYOUTS = {
-  manchas: { label: "Manchas", hint: "Tinta espalhada pela tela inteira: título girado, dinheiro em escada, destaque e espólios em faixas." },
-  painel: { label: "Painel", hint: "Um quadro no centro: dinheiro e valor total à esquerda, destaque e itens à direita." },
-  lista: { label: "Lista", hint: "Uma coluna só, de cima para baixo, com os valores alinhados e o total no fim." },
-  cartas: { label: "Cartas", hint: "Cada item numa carta, em grade, com o dinheiro e o total no alto." }
+  manchas: { family: "manchas", entrada: "explosao", label: "Manchas", hint: "Tinta espalhada pela tela inteira: título girado, dinheiro em escada, destaque e espólios em faixas." },
+  faixas: { family: "tinta", entrada: "pincelada", label: "Faixas", hint: "Tinta com tudo alinhado: título numa pincelada preta, dinheiro em faixas à esquerda, destaque e espólios por tipo à direita." },
+  respingos: { family: "tinta", entrada: "gotas", label: "Respingos", hint: "Cada recompensa num respingo da cor da raridade, em grade. O dinheiro e o total ficam numa linha no alto." },
+  rebelde: { family: "tinta", entrada: "corte", label: "Rebelde", hint: "Vermelho, preto e branco: letras recortadas, cortes em ângulo, espólios numerados e o total numa explosão. Escolher este arranjo também escolhe a paleta Rebelde (dá para trocar depois)." },
+  painel: { family: "quadro", entrada: "nenhuma", label: "Painel", hint: "Um quadro no centro: dinheiro e valor total à esquerda, destaque e itens à direita." },
+  lista: { family: "quadro", entrada: "nenhuma", label: "Lista", hint: "Uma coluna só, de cima para baixo, com os valores alinhados e o total no fim." },
+  cartas: { family: "quadro", entrada: "nenhuma", label: "Cartas", hint: "Cada item numa carta, em grade, com o dinheiro e o total no alto." }
 };
+
+/** The families, in the order the look window shows them. */
+export const FAMILIES = {
+  tinta: { label: "Com tinta", layouts: ["manchas", "faixas", "respingos", "rebelde"] },
+  quadro: { label: "Quadro limpo", layouts: ["painel", "lista", "cartas"] }
+};
+
+export const familyOf = layout => LAYOUTS[layout]?.family ?? "manchas";
 
 /** How much the result screen moves. The dice keep their own setting (Animação dos dados). */
 export const EFFECTS = {
+  intensos: { label: "Intensos", hint: "Tudo dos Completos e mais: a tela treme no impacto, a tinta escorre, cada recompensa chega com um respingo, chovem moedas enquanto o valor conta e um brilho passa pelo destaque." },
   completos: { label: "Completos", hint: "Respingos, faíscas e entradas com impacto." },
   discretos: { label: "Discretos", hint: "Sem respingos nem faíscas: tudo entra com um esmaecer suave e o valor conta." },
   nenhum: { label: "Nenhum", hint: "O resultado aparece pronto, parado, com um único som." }
 };
+
+/** True when the effects level plays the big moves (respingos, entradas). */
+export const lively = efeitos => efeitos === "completos" || efeitos === "intensos";
+
+/**
+ * How the result arrives after the dice (only with Completos or Intensos). "auto" is the layout's own
+ * (LAYOUTS[layout].entrada).
+ */
+export const ENTRANCES = {
+  auto: { label: "Automática", hint: "Cada organização usa a sua: Manchas explode, Faixas passa uma pincelada, Respingos pinga, Rebelde corta; os quadros limpos só aparecem." },
+  explosao: { label: "Explosão", hint: "Uma mancha explode do meio e cobre a tela." },
+  corte: { label: "Corte", hint: "Dois cortes em diagonal, vermelho e preto, atravessam a tela com um clarão." },
+  pincelada: { label: "Pincelada", hint: "Uma pincelada enorme varre a tela de um lado ao outro." },
+  gotas: { label: "Gotas", hint: "Gotas de tinta caem do alto e se espalham." },
+  nenhuma: { label: "Nenhuma", hint: "O resultado aparece sem transição." }
+};
+
+/** The entrance that plays for a look (auto resolved; none when the effects are calm). */
+export function entranceOf(look) {
+  if ( !lively(look?.efeitos) ) return "nenhuma";
+  const e = look?.entrada;
+  if ( e && e !== "auto" && ENTRANCES[e] ) return e;
+  return LAYOUTS[look?.layout]?.entrada ?? "explosao";
+}
 
 /** The five colours the GM can change, in the order the window shows them. */
 export const COLOR_ROLES = {
@@ -107,12 +146,18 @@ export const PALETTES = {
     label: "Arcano",
     hint: "Magenta, amarelo e ciano.",
     colors: { main: "#ff2d87", accent: "#ffe14d", stroke: "#00b8c9", ink: "#140c26", bg: "#ebe8f2" }
+  },
+  rebelde: {
+    label: "Rebelde",
+    hint: "Vermelho vivo, preto e branco. Feita para o arranjo Rebelde.",
+    colors: { main: "#e8101c", accent: "#ffffff", stroke: "#1e1e1e", ink: "#0a0a0a", bg: "#f6f4f0" }
   }
 };
 
 export const defaultLook = () => ({
   layout: "manchas",
   efeitos: "completos",
+  entrada: "auto",
   paleta: "rubi",
   cores: { ...PALETTES.rubi.colors },
   titulo: EMBEDDED_FONT,
@@ -172,6 +217,57 @@ export function fontChoices() {
   return [...new Set(list)].sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
 
+/*
+ * StarDust's Custom Fonts (github.com/kagangtuya-star/foundry-custom-fonts) keeps its fonts in the world setting
+ * "foundry-custom-fonts.fontFiles" ([{ family, path, weight, style, format }]) and writes an @font-face for each one on
+ * every client. It does not add them to Foundry's font list, so we read its setting: the names are enough, the
+ * fonts themselves are already loaded by that module for everybody.
+ */
+export const CUSTOM_FONTS_ID = "foundry-custom-fonts";
+export const CUSTOM_FONTS_SETTING = `${CUSTOM_FONTS_ID}.fontFiles`;
+
+/** The custom-fonts module, when it is installed and active in this world. */
+export function customFontsModule() {
+  const mod = globalThis.game?.modules?.get(CUSTOM_FONTS_ID);
+  return mod?.active ? mod : null;
+}
+
+/** The fonts added in StarDust's Custom Fonts (only the ones it can load: a name and a file). */
+export function customFonts() {
+  if ( !customFontsModule() ) return [];
+  let raw;
+  try {
+    raw = game.settings.get(CUSTOM_FONTS_ID, "fontFiles");
+  } catch {
+    return [];
+  }
+  if ( typeof raw === "string" ) {
+    try {
+      raw = JSON.parse(raw || "[]");
+    } catch {
+      raw = [];
+    }
+  }
+  if ( !Array.isArray(raw) ) return [];
+  const list = raw.filter(e => e?.family && String(e.path ?? "").trim())
+    .map(e => cleanFont(String(e.family).replace(/^['"]+|['"]+$/g, "")))
+    .filter(n => n && n !== EMBEDDED_FONT);
+  return [...new Set(list)].sort((a, b) => a.localeCompare(b, "pt-BR"));
+}
+
+/**
+ * Ask the browser for the chosen fonts ahead of time, so the treasure screen does not swap fonts in the middle of its
+ * animation. A font nobody declared resolves to nothing, which is fine.
+ */
+export function preloadFonts(look = getLook()) {
+  const fonts = globalThis.document?.fonts;
+  if ( !fonts?.load ) return;
+  for ( const name of [look.titulo, look.texto].map(cleanFont) ) {
+    if ( !name || name === EMBEDDED_FONT || name === DEFAULT_BODY_FONT ) continue;
+    for ( const spec of [`1em "${name}"`, `700 1em "${name}"`] ) fonts.load(spec).catch(() => null);
+  }
+}
+
 export function fontStack(name, kind) {
   const n = cleanFont(name);
   if ( kind === "display" ) {
@@ -199,6 +295,7 @@ export function normLook(raw) {
   return {
     layout: LAYOUTS[r.layout] ? r.layout : d.layout,
     efeitos: EFFECTS[r.efeitos] ? r.efeitos : d.efeitos,
+    entrada: ENTRANCES[r.entrada] ? r.entrada : d.entrada,
     paleta,
     cores,
     titulo: cleanFont(r.titulo) || d.titulo,
@@ -298,6 +395,8 @@ export function applyTheme(look = getLook()) {
     document.head.append(el);
   }
   el.textContent = `${SCOPE} {\n${Object.entries(vars).map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;
+  // After the other modules' "ready" (Custom Fonts writes its @font-face rules there).
+  setTimeout(() => preloadFonts(look), 0);
 }
 
 /** Plain-language warnings when a colour nearly disappears or text gets hard to read. */

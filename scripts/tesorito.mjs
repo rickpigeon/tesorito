@@ -10,7 +10,7 @@ import { registerSettings } from "./store.mjs";
 import { watchUncaught } from "./errors.mjs";
 import { TesoritoApp } from "./janela-mestre.mjs";
 import { LookApp } from "./look.mjs";
-import { applyTheme } from "./theme.mjs";
+import { CUSTOM_FONTS_SETTING, applyTheme, preloadFonts } from "./theme.mjs";
 import { askPlayer, closeForAll, handleRollQuery, listenSocket, revealToAll, rollTreasure } from "./net.mjs";
 import { closeTreasure, playTreasure } from "./screen.mjs";
 import { postChat } from "./chat.mjs";
@@ -87,6 +87,14 @@ Hooks.on(`${MODULE_ID}.changed`, () => TesoritoApp.refresh());
 Hooks.on("userConnected", () => TesoritoApp.refresh());
 /* Fonts added in Foundry's font settings show up in the look window's lists. */
 Hooks.on("closeFontConfig", () => LookApp.refresh());
+/* So do the ones saved in StarDust's Custom Fonts (a world setting: these hooks run on every client). */
+const onCustomFonts = setting => {
+  if ( setting?.key !== CUSTOM_FONTS_SETTING ) return;
+  LookApp.refresh();
+  setTimeout(() => preloadFonts(), 0);
+};
+Hooks.on("createSetting", onCustomFonts);
+Hooks.on("updateSetting", onCustomFonts);
 
 /* v13: controls is a record of controls, each with a record of tools. GM only. */
 Hooks.on("getSceneControlButtons", controls => {

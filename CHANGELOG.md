@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.3.0
+
+**Fontes do StarDust's Custom Fonts**
+- Com o módulo [StarDust's Custom Fonts](https://github.com/kagangtuya-star/foundry-custom-fonts) ativo no mundo, as fontes cadastradas nele entram nas listas de fontes da janela Aparência, num grupo próprio acima das fontes do Foundry. As que não têm arquivo ficam de fora.
+- Sincronizado: uma fonte salva no Custom Fonts aparece na hora, mesmo com a janela Aparência aberta, sem perder o que você já tinha mudado.
+- A janela ganha um link para abrir as fontes do Custom Fonts.
+- A fonte escolhida é carregada antes de o tesouro aparecer, para a tela não trocar de fonte no meio da animação.
+- Se a fonte for apagada no Custom Fonts, a lista mostra "(não encontrada)" e a tela usa a Playfair.
+- Sem esse módulo, ou com ele desativado, nada muda.
+
+## 1.2.0
+
+**Três organizações novas com tinta** (Aparência)
+- **Faixas**: o título numa pincelada preta no alto, o dinheiro em faixas à esquerda com o valor total embaixo e, à direita, o destaque e os espólios separados por tipo (mágicos, superiores, poções, riquezas, equipamento). Com muitos itens, a lista passa para duas colunas.
+- **Respingos**: cada recompensa num respingo da cor da sua raridade, em grade. O dinheiro e o valor total ficam numa linha no alto, cada um no seu respingo, e o melhor item ganha o respingo maior.
+- **Rebelde**: vermelho, preto e branco, com o título em letras recortadas, cortes em ângulo, espólios numerados e o valor total dentro de uma explosão. A tela "O tesouro!" do jogador também muda para esse estilo. Escolher Rebelde escolhe a paleta Rebelde junto; trocar de organização devolve a paleta que estava antes.
+- Na janela, as organizações ficam em dois grupos, **Com tinta** (Manchas, Faixas, Respingos, Rebelde) e **Quadro limpo** (Painel, Lista, Cartas), com uma frase explicando a escolhida.
+- Nenhum item sai da tela: com muitos espólios as linhas ficam compactas, e em telas 4:3 as colunas se rearrumam.
+
+**Efeitos: Intensos**
+- Tudo dos Completos e mais: a tela treme no impacto, a tinta escorre do alto, chovem moedas enquanto o valor conta, cada recompensa chega com um respingo e um brilho passa pelo destaque.
+
+**Entrada do resultado**
+- Nova escolha na janela: **Automática**, **Explosão**, **Corte**, **Pincelada**, **Gotas** ou **Nenhuma**.
+- Na Automática, cada organização usa a sua: Manchas explode, Faixas passa uma pincelada, Respingos pinga, Rebelde corta, e os quadros limpos aparecem sem transição.
+- Com efeitos Discretos ou Nenhum não há entrada; a escolha fica guardada para quando os efeitos voltarem.
+
+**Paleta Rebelde**: vermelho vivo, branco, preto e papel claro.
+
 ## 1.1.0
 
 **Organização da tela do tesouro** (Aparência, vale para todos)

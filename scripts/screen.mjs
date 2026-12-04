@@ -6,11 +6,11 @@
  *      the known value counts up and the best item gets the spotlight.
  * The same treasure object plays on every client (it comes from the GM through the socket).
  */
-import { COINS, COLUMNS, MODES, MODULE_ID, RARITY_RANK, escapeHTML, fmt } from "./constants.mjs";
+import { COINS, COLUMNS, MODES, MODULE_ID, RARITY_RANK, escapeHTML, fmt, rng } from "./constants.mjs";
 import { allEntries, bestEntry, coinTotals, displayGroups, isEmpty, totalValue } from "./generator.mjs";
 import { percentileFaces } from "./dice.mjs";
-import { D10_SVG, INK_DEFS, brushSVG, iconSVG, splashSVG } from "./ink.mjs";
-import { getLook, normLook } from "./theme.mjs";
+import { D10_SVG, INK_DEFS, brushSVG, burstSVG, iconSVG, splashSVG } from "./ink.mjs";
+import { entranceOf, familyOf, getLook, lively, normLook } from "./theme.mjs";
 import * as sfx from "./sound.mjs";
 
 const ROOT_ID = "tesorito-screen";
@@ -24,6 +24,8 @@ const SPOT_T0 = 900;
 const PILLS_T0 = 1200;
 /* The tidy layouts are quicker: the panel fades in, the numbers count, the rows come in one after the other. */
 const TIDY = { t0: 380, count0: 260, countStep: 110, countDur: 650 };
+/* The ink layouts with a grid (Faixas, Respingos, Rebelde): head, money and spotlight first, then the loot. */
+const NEAT = { t0: 1000, count0: 600, countStep: 140, countDur: 750, spot: 850 };
 
 const RARITY_TAG = {
   "magico-maior": "Mágico maior",
@@ -340,6 +342,268 @@ export function tidyHTML(t, layout, { host = false, still = false } = {}) {
   </div>`;
 }
 
+/* ---------------- ink layouts with a grid: Faixas, Respingos, Rebelde ---------------- */
+
+/* Kinds of loot, in the order Faixas lists them (the first that matches a rarity takes the item). */
+const LOOT_TIERS = [
+  { id: "magico", label: "Mágicos", has: r => String(r).startsWith("magico") },
+  { id: "superior", label: "Superiores", has: r => r === "superior" },
+  { id: "pocao", label: "Poções", has: r => r === "pocao" },
+  { id: "riqueza", label: "Riquezas", has: r => r === "riqueza" },
+  { id: "comum", label: "Equipamento e itens", has: () => true }
+];
+
+const continueHTML = host => `<button type="button" class="tsr-continue" data-tsr="continue"><span class="tsr-key">Enter</span><span class="tsr-continue-text">${host ? "Fechar para todos" : "Continuar"}</span></button>`;
+const refHTML = (g, detail) => (g.ref ? `<span class="tsr-n-ref">${detail ? " · " : ""}${escapeHTML(g.ref)}</span>` : "");
+const rankOf = g => RARITY_RANK[g.rarity] ?? 0;
+
+/** What the organized ink layouts show: the loot with the best item first, the money, the spotlight. */
+function lootData(t) {
+  const best = bestEntry(t);
+  const groups = displayGroups(t).filter(g => g.kind !== "moedas");
+  const bi = best ? groups.findIndex(g => g.ids.includes(best.id)) : -1;
+  if ( bi > 0 ) groups.unshift(groups.splice(bi, 1)[0]);
+  const empty = isEmpty(t);
+  return {
+    empty,
+    groups,
+    isBest: g => !!best && g.ids.includes(best.id),
+    coins: moneyRows(t),
+    total: totalValue(t),
+    spot: spotData(t),
+    mode: modeTagOf(t),
+    kicker: [`ND ${t.nd}`, t.title].filter(Boolean).join(" · "),
+    meta: [t.rolledBy ? `rolado por ${t.rolledBy}` : "", ...t.checks.map(c => `${COLUMNS[c.column]?.short ?? c.column} d% ${c.roll}`)].filter(Boolean).join(" · "),
+    noLoot: empty ? "Nada nas duas colunas: só poeira, teias e um cheiro estranho." : "Nenhum item. Só dinheiro desta vez."
+  };
+}
+
+/** Letters cut out of different papers (Rebelde): each one boxed, turned and sized a little differently. */
+function ransomHTML(text, seed) {
+  const R = rng(seed);
+  let prev = -1;
+  return [...text].map((ch, i) => {
+    if ( ch === " " ) return `<span class="tsr-x-gap"></span>`;
+    let k = i === 0 ? 1 : Math.floor(R() * 4);
+    if ( k === prev ) k = (k + 1) % 4;
+    prev = k;
+    const rot = ((R() - 0.5) * 18).toFixed(1);
+    const sc = (0.84 + R() * 0.3).toFixed(2);
+    const dy = ((R() - 0.5) * 0.2).toFixed(2);
+    const serif = R() < 0.5 ? " is-serif" : "";
+    return `<span class="tsr-x-l k${k}${serif}" style="--l:${i};--rot:${rot}deg;--sc:${sc};--dy:${dy}em">${escapeHTML(ch)}</span>`;
+  }).join("");
+}
+
+/** Faixas: the title on a black brush band, the money on strokes at the left, the spotlight and the loot by kind at the right. */
+function faixasHTML(d, seed, still) {
+  const n = d.groups.length;
+  const coins = d.coins.map((r, i) => `<li class="tsr-f-coin" style="--i:${i}">
+      <span class="tsr-f-stroke">${brushSVG(seed + 200 + i, { w: 600, h: 100, dry: 0.3, bristles: 11, spatter: 3, arc: 0.02 })}</span>
+      <span class="tsr-f-coin-num">${countHTML(r.num, still)}<em>${escapeHTML(r.unit)}</em></span>
+      <span class="tsr-f-coin-lbl">${escapeHTML(r.label)}${r.tag ? `<small>${escapeHTML(r.tag)}</small>` : ""}</span>
+    </li>`).join("");
+  const s = d.spot;
+  let k = 0;
+  const tiers = LOOT_TIERS.map(tier => {
+    const list = d.groups.filter(g => LOOT_TIERS.find(x => x.has(g.rarity)) === tier);
+    if ( !list.length ) return "";
+    const rows = list.map(g => {
+      const { value, detail } = itemBits(g);
+      const best = d.isBest(g);
+      return `<li class="tsr-n-item tsr-f-item tsr-r-${g.rarity}${best ? " is-best tsr-n-shine" : ""}" style="--i:${k++}" data-rank="${rankOf(g)}">
+        <span class="tsr-f-ico">${iconSVG(g.icon)}</span>
+        <span class="tsr-f-txt"><b>${escapeHTML(g.name)}</b>${detail || g.ref ? `<small>${escapeHTML(detail)}${refHTML(g, detail)}</small>` : ""}</span>
+        <span class="tsr-f-val">${value}</span>
+        <span class="tsr-f-qty">×${g.qty}</span>
+      </li>`;
+    }).join("");
+    return `<h3 class="tsr-f-tier-h"><span>${escapeHTML(tier.label)}</span></h3><ol class="tsr-f-items">${rows}</ol>`;
+  }).join("");
+  return `<div class="tsr-n-bg"></div>
+    <header class="tsr-f-head">
+      <span class="tsr-f-band">${brushSVG(seed + 230, { w: 1000, h: 170, dry: 0.12, bristles: 26, spatter: 10, arc: 0.015 })}</span>
+      <div class="tsr-f-titles"><h1 class="tsr-f-title">${d.empty ? "Nada" : "Tesouro"}</h1><p class="tsr-f-kicker">${escapeHTML(d.kicker)}</p></div>
+      <span class="tsr-f-mode">${escapeHTML(d.mode)}</span>
+    </header>
+    <section class="tsr-f-money">
+      <h2 class="tsr-n-h">Recompensas</h2>
+      ${coins ? `<ol class="tsr-f-coins">${coins}</ol>` : `<p class="tsr-n-none">Nenhuma moeda.</p>`}
+      <div class="tsr-f-total">
+        <span class="tsr-f-stroke">${brushSVG(seed + 210, { w: 700, h: 130, dry: 0.25, bristles: 13, spatter: 5, arc: 0.02 })}</span>
+        <span class="tsr-f-total-lbl">Valor conhecido</span>
+        <span class="tsr-f-total-num">${countHTML(d.total, still)}<em>T$</em></span>
+      </div>
+    </section>
+    <section class="tsr-f-loot">
+      <div class="tsr-f-spot tsr-r-${s.rarity}${s.item ? " tsr-n-shine" : ""}">
+        <span class="tsr-n-spot-art tsr-f-spot-art"><span class="tsr-f-blot">${splashSVG(seed + 220, { fingers: 9, reach: 0.5, drops: 10, holes: 0 })}</span>${iconSVG(s.icon)}</span>
+        <div class="tsr-f-spot-txt">
+          <p class="tsr-f-spot-tag">${s.item ? `Destaque · ${escapeHTML(s.tag)}` : escapeHTML(s.tag)}</p>
+          <h2 class="tsr-f-spot-name">${escapeHTML(s.name)}</h2>
+          ${s.detail ? `<p class="tsr-f-spot-detail">${escapeHTML(s.detail)}</p>` : ""}
+        </div>
+      </div>
+      <h2 class="tsr-n-h">Espólios${n ? ` <small>${n}</small>` : ""}</h2>
+      ${n ? `<div class="tsr-f-tiers${n > 6 ? " is-two" : ""}${n > 14 ? " is-compact" : ""}">${tiers}</div>` : `<p class="tsr-n-none">${escapeHTML(d.noLoot)}</p>`}
+    </section>`;
+}
+
+/** Respingos: the title on a red splash, the money as ink medallions, every reward on a splash of its rarity. */
+function respingosHTML(d, seed, still) {
+  const n = d.groups.length;
+  const coins = d.coins.map((r, i) => `<li class="tsr-s-coin" style="--i:${i}">
+      <span class="tsr-s-disc">
+        <span class="tsr-s-coin-blot" style="--rot:${(i * 67) % 360}deg">${splashSVG(seed + 300 + i, { fingers: 7, reach: 0.35, drops: 7, holes: 0, wobble: 0.06 })}</span>
+        <span class="tsr-s-coin-num">${countHTML(r.num, still)}<em>${escapeHTML(r.unit)}</em></span>
+      </span>
+      <span class="tsr-s-coin-lbl">${escapeHTML(r.short ?? r.label)}${r.tag ? `<small>${escapeHTML(r.tag)}</small>` : ""}</span>
+    </li>`).join("");
+  const tile = (g, i) => {
+    const { value, detail } = itemBits(g);
+    const best = d.isBest(g);
+    const rar = escapeHTML(RARITY_TAG[g.rarity] ?? "Item");
+    return `<li class="tsr-n-item tsr-s-tile tsr-r-${g.rarity}${best ? " is-best tsr-n-shine" : ""}" style="--i:${i}" data-rank="${rankOf(g)}">
+      <span class="tsr-s-art${best ? " tsr-n-spot-art" : ""}"><span class="tsr-s-blot">${splashSVG(seed + 320 + i, { fingers: 8, reach: 0.45, drops: 9, holes: 0, wobble: 0.07 })}</span>${iconSVG(g.icon)}</span>
+      ${best ? `<span class="tsr-s-star">Destaque · ${rar}</span>` : `<span class="tsr-s-rar">${rar}</span>`}
+      <b class="tsr-s-name">${escapeHTML(g.name)}</b>
+      ${detail || g.ref ? `<small class="tsr-s-detail">${escapeHTML(detail)}${refHTML(g, detail)}</small>` : ""}
+      <span class="tsr-s-foot">${value ? `<span class="tsr-s-val">${value}</span>` : ""}<span class="tsr-s-qty">×${g.qty}</span></span>
+    </li>`;
+  };
+  const nothing = `<li class="tsr-n-item tsr-s-tile tsr-r-nada is-none" style="--i:0" data-rank="0">
+      <span class="tsr-s-art"><span class="tsr-s-blot">${splashSVG(seed + 320, { fingers: 8, reach: 0.45, drops: 9, holes: 0 })}</span>${iconSVG("nada")}</span>
+      <b class="tsr-s-name">Nenhum item</b><small class="tsr-s-detail">${escapeHTML(d.noLoot)}</small>
+    </li>`;
+  return `<div class="tsr-n-bg"></div>
+    <header class="tsr-s-head">
+      <span class="tsr-s-title-blot">${splashSVG(seed + 340, { fingers: 13, reach: 0.75, drops: 22, holes: 3, wobble: 0.08 })}</span>
+      <h1 class="tsr-s-title">${d.empty ? "Nada" : "Tesouro"}</h1>
+      <p class="tsr-s-kicker"><span>${escapeHTML(d.kicker)}</span><b>${escapeHTML(d.mode)}</b></p>
+    </header>
+    <section class="tsr-s-money">
+      ${coins ? `<ol class="tsr-s-coins">${coins}</ol>` : `<p class="tsr-n-none">Nenhuma moeda.</p>`}
+      <div class="tsr-s-total">
+        <span class="tsr-s-total-blot">${splashSVG(seed + 350, { fingers: 11, reach: 0.6, drops: 16, holes: 2, wobble: 0.07 })}</span>
+        <span class="tsr-s-total-num">${countHTML(d.total, still)}<em>T$</em></span>
+        <span class="tsr-s-total-lbl">Valor conhecido</span>
+      </div>
+    </section>
+    <section class="tsr-s-loot">
+      <h2 class="tsr-n-h tsr-s-h">Espólios${n ? ` <small>${n}</small>` : ""}</h2>
+      <ol class="tsr-s-grid${n > 12 ? " is-many" : n <= 6 ? " is-few" : ""}">${n ? d.groups.map(tile).join("") : nothing}</ol>
+    </section>`;
+}
+
+/** Rebelde: red, black and white; cut-out letters, a numbered loot list on slanted bars, the total in a starburst. */
+function rebeldeHTML(d, seed, still) {
+  const n = d.groups.length;
+  const s = d.spot;
+  const coins = d.coins.map((r, i) => `<li class="tsr-x-coin" style="--i:${i}">
+      <span class="tsr-x-coin-num">${countHTML(r.num, still)}<em>${escapeHTML(r.unit)}</em></span>
+      <span class="tsr-x-coin-lbl">${escapeHTML(r.label)}${r.tag ? ` <small>${escapeHTML(r.tag)}</small>` : ""}</span>
+    </li>`).join("");
+  const rows = d.groups.map((g, i) => {
+    const { value, detail } = itemBits(g);
+    const best = d.isBest(g);
+    return `<li class="tsr-n-item tsr-x-item tsr-r-${g.rarity}${best ? " is-best" : ""}" style="--i:${i};--z:${[0, 1.4, 0.5, 1.9][i % 4]}em" data-rank="${rankOf(g)}">
+      <span class="tsr-x-no">${String(i + 1).padStart(2, "0")}</span>
+      <span class="tsr-x-bar${best ? " tsr-n-shine" : ""}">
+        <span class="tsr-x-ico">${iconSVG(g.icon)}</span>
+        <span class="tsr-x-txt"><b>${escapeHTML(g.name)}</b>${detail || g.ref ? `<small>${escapeHTML(detail)}${refHTML(g, detail)}</small>` : ""}</span>
+        <span class="tsr-x-val">${value}</span>
+        <span class="tsr-x-qty">×${g.qty}</span>
+      </span>
+    </li>`;
+  }).join("");
+  return `<div class="tsr-n-bg tsr-x-bg"><i class="tsr-x-dots"></i><i class="tsr-x-shard s1"></i><i class="tsr-x-shard s2"></i><i class="tsr-x-shard s3"></i><i class="tsr-x-shard s4"></i></div>
+    <header class="tsr-x-head">
+      <h1 class="tsr-x-title">${ransomHTML(d.empty ? "NADA" : "TESOURO", seed)}</h1>
+      <p class="tsr-x-kicker"><span>${escapeHTML(d.kicker)}</span></p>
+    </header>
+    <section class="tsr-x-money">
+      <h2 class="tsr-x-h">Recompensas</h2>
+      ${coins ? `<ol class="tsr-x-coins">${coins}</ol>` : `<p class="tsr-n-none">Nenhuma moeda.</p>`}
+    </section>
+    <div class="tsr-x-total">
+      <span class="tsr-x-burst">${burstSVG(seed + 400, { spikes: 15, inner: 0.7, jag: 0.22 })}</span>
+      <span class="tsr-x-burst is-in">${burstSVG(seed + 401, { spikes: 13, inner: 0.76, jag: 0.18 })}</span>
+      <span class="tsr-x-total-txt">
+        <span class="tsr-x-total-lbl">Valor conhecido</span>
+        <span class="tsr-x-total-num">${countHTML(d.total, still)}<em>T$</em></span>
+        <span class="tsr-x-mode">${escapeHTML(d.mode)}</span>
+      </span>
+    </div>
+    <section class="tsr-x-spot tsr-r-${s.rarity}${s.item ? " tsr-n-shine" : ""}">
+      <span class="tsr-x-spot-tag">${s.item ? "Destaque" : escapeHTML(s.tag)}</span>
+      <span class="tsr-n-spot-art tsr-x-spot-art">${iconSVG(s.icon)}</span>
+      <div class="tsr-x-spot-txt">
+        ${s.item ? `<p class="tsr-x-spot-rar">${escapeHTML(s.tag)}</p>` : ""}
+        <h2 class="tsr-x-spot-name">${escapeHTML(s.name)}</h2>
+        ${s.detail ? `<p class="tsr-x-spot-detail">${escapeHTML(s.detail)}</p>` : ""}
+      </div>
+    </section>
+    <section class="tsr-x-loot">
+      <h2 class="tsr-x-h">Espólios${n ? ` <small>${n}</small>` : ""}</h2>
+      ${n ? `<ol class="tsr-x-list${n > 8 ? " is-two" : ""}${n > 16 ? " is-compact" : ""}">${rows}</ol>` : `<p class="tsr-n-none">${escapeHTML(d.noLoot)}</p>`}
+    </section>`;
+}
+
+/**
+ * The result on an ink screen with the money and the loot in order.
+ * @param {object} t
+ * @param {"faixas"|"respingos"|"rebelde"} layout
+ * @param {object} [o]
+ * @param {boolean} [o.host]   "Fechar para todos"
+ * @param {boolean} [o.still]  numbers already in place (no count-up): no effects, and the look window's preview
+ */
+export function neatHTML(t, layout, { host = false, still = false } = {}) {
+  const seed = seedOf(t.id);
+  const d = lootData(t);
+  const body = layout === "respingos" ? respingosHTML(d, seed, still) : layout === "rebelde" ? rebeldeHTML(d, seed, still) : faixasHTML(d, seed, still);
+  return `<div class="tsr-neat tsr-n-${layout === "respingos" || layout === "rebelde" ? layout : "faixas"}" data-rank="${RARITY_RANK[d.spot.rarity] ?? 0}">
+    ${body}
+    <footer class="tsr-n-foot"><p class="tsr-n-meta">${escapeHTML(d.meta)}</p>${continueHTML(host)}</footer>
+  </div>`;
+}
+
+/* ---------------- entrances and extra ink (Aparência > Entrada, Efeitos intensos) ---------------- */
+
+/** The overlay that brings the result in. */
+function entranceHTML(kind, seed) {
+  if ( kind === "explosao" ) return `<div class="tsr-wipe">${splashSVG(seed + 51, { fingers: 14, reach: 0.9, drops: 30 })}</div>`;
+  if ( kind === "corte" ) return `<div class="tsr-entry tsr-entry-corte"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="flash"></i></div>`;
+  if ( kind === "pincelada" ) {
+    return `<div class="tsr-entry tsr-entry-pincelada">
+      <i class="p1">${brushSVG(seed + 61, { w: 1000, h: 300, dry: 0.3, bristles: 22, spatter: 14, arc: 0.04 })}</i>
+      <i class="p2">${brushSVG(seed + 62, { w: 1000, h: 120, dry: 0.4, bristles: 12, spatter: 8, arc: 0.05 })}</i>
+    </div>`;
+  }
+  if ( kind === "gotas" ) {
+    const R = rng(seed + 63);
+    const spots = [[18, 30], [52, 22], [84, 34], [30, 70], [66, 64], [92, 78], [8, 86], [48, 50]];
+    const drops = spots.map(([x, y], i) => {
+      const style = `--x:${x + (R() - 0.5) * 10}%;--y:${y + (R() - 0.5) * 10}%;--w:${Math.round(62 + R() * 30)}cqh;--d:${Math.round(i * 45 + R() * 60)}ms`;
+      return `<i class="g${i % 3 === 1 ? " is-red" : ""}" style="${style}">${splashSVG(seed + 70 + i, { fingers: 9, reach: 0.7, drops: 12, holes: 1 })}</i>`;
+    }).join("");
+    return `<div class="tsr-entry tsr-entry-gotas">${drops}</div>`;
+  }
+  return "";
+}
+
+/** Ink running down from the top edge (Efeitos intensos). */
+function dripsHTML(seed) {
+  const R = rng(seed + 90);
+  const drips = Array.from({ length: 15 }, (_, i) => {
+    const x = (i + 0.2 + R() * 0.6) * (100 / 15);
+    return `<i style="--x:${x.toFixed(1)}%;--w:${(0.5 + R() * 1.1).toFixed(2)}cqh;--h:${Math.round(5 + R() * R() * 34)}cqh;--d:${Math.round(450 + R() * 1100)}ms"></i>`;
+  }).join("");
+  const el = document.createElement("div");
+  el.className = "tsr-drips";
+  el.innerHTML = drips;
+  return el;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Lifecycle                                                          */
 /* ------------------------------------------------------------------ */
@@ -375,35 +639,48 @@ export const currentId = () => current?.id ?? null;
 export function playTreasure(t, opts = {}) {
   closeTreasure(null, { instant: true });
   const look = normLook(opts.look ?? getLook());
-  const tidy = look.layout !== "manchas";
+  const family = familyOf(look.layout);
+  const tidy = family === "quadro";
+  const neat = family === "tinta";
   const seed = seedOf(t.id);
   const reduced = reducedMotion();
   const still = reduced || look.efeitos === "nenhum";
+  const intense = !still && look.efeitos === "intensos";
   const quick = quickMode() || reduced || !!opts.skipDice;
   const root = document.createElement("div");
   root.id = ROOT_ID;
-  root.className = `tsr-screen tsr-phase-dice tsr-layout-${look.layout} tsr-fx-${look.efeitos}${tidy ? " is-tidy" : ""}${reduced ? " tsr-reduced" : ""}${isEmpty(t) ? " is-empty" : ""}`;
+  root.className = `tsr-screen tsr-phase-dice tsr-layout-${look.layout} tsr-fx-${look.efeitos}${tidy ? " is-tidy" : ""}${neat ? " is-neat" : ""}${reduced ? " tsr-reduced" : ""}${isEmpty(t) ? " is-empty" : ""}`;
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-modal", "true");
   root.setAttribute("aria-label", "Tesouro");
   const groups = Math.max(1, displayGroups(t).filter(g => g.kind !== "moedas").length);
-  const step = tidy ? (groups > 10 ? 45 : groups > 5 ? 60 : 80) : (groups > 10 ? 70 : groups > 5 ? 90 : 120);
-  root.style.setProperty("--t0", still ? "0ms" : `${tidy ? TIDY.t0 : PILLS_T0}ms`);
+  const step = tidy ? (groups > 10 ? 45 : groups > 5 ? 60 : 80)
+    : neat ? (groups > 10 ? 55 : groups > 5 ? 75 : 100)
+    : (groups > 10 ? 70 : groups > 5 ? 90 : 120);
+  root.style.setProperty("--t0", still ? "0ms" : `${tidy ? TIDY.t0 : neat ? NEAT.t0 : PILLS_T0}ms`);
   root.style.setProperty("--step", still ? "0ms" : `${step}ms`);
   root.style.setProperty("--n", String(groups));
   for ( const [k, v] of Object.entries(opts.vars ?? {}) ) root.style.setProperty(k, v);
-  const result = tidy ? tidyHTML(t, look.layout, { host: !!opts.host, still }) : resultHTML(t, seed, !!opts.host, still);
+  const host = !!opts.host;
+  const result = tidy ? tidyHTML(t, look.layout, { host, still }) : neat ? neatHTML(t, look.layout, { host, still }) : resultHTML(t, seed, host, still);
   root.innerHTML = `${INK_DEFS}
     <div class="tsr-veil"></div>
     <div class="tsr-stage tsr-dice-stage">${diceHTML(t, seed)}</div>
-    ${tidy ? "" : `<div class="tsr-wipe">${splashSVG(seed + 51, { fingers: 14, reach: 0.9, drops: 30 })}</div>`}
+    ${reduced ? "" : entranceHTML(entranceOf(look), seed)}
     <div class="tsr-stage tsr-result-stage">${result}</div>
     <p class="tsr-hint">Clique para pular</p>`;
+  // Intensos: ink runs down from the top, behind the content (after the paper, when there is one).
+  if ( intense ) {
+    const stage = root.querySelector(".tsr-result-stage");
+    const paper = stage.querySelector(".tsr-bg, .tsr-n-bg");
+    if ( paper ) paper.after(dripsHTML(seed));
+    else stage.prepend(dripsHTML(seed));
+  }
   document.body.append(root);
 
   const state = {
-    id: t.id, t, root, host: !!opts.host, onClose: opts.onClose ?? null, onResult: opts.onResult ?? null, quick, reduced,
-    look, tidy, still, timers: [], intervals: [], anims: [], phase: "dice", done: false, resolve: null
+    id: t.id, t, root, host, onClose: opts.onClose ?? null, onResult: opts.onResult ?? null, quick, reduced,
+    look, family, tidy, neat, still, intense, seed, timers: [], intervals: [], anims: [], phase: "dice", done: false, resolve: null
   };
   current = state;
   const done = new Promise(resolve => { state.resolve = resolve; });
@@ -553,33 +830,100 @@ function showResult(state) {
   }
   const fx = state.look.efeitos;
   const still = state.still;
-  const sparks = !state.reduced && fx === "completos";
-  if ( sparks && !state.tidy ) flingDrops(root);
+  const intense = state.intense;
+  const sparks = !state.reduced && lively(fx);
+  if ( sparks && state.family === "manchas" ) flingDrops(root, intense ? 40 : 26);
+  if ( intense ) schedule(state, 120, () => shake(state, 1));
 
   const t0 = parseFloat(root.style.getPropertyValue("--t0")) || 0;
   const step = parseFloat(root.style.getPropertyValue("--step")) || 0;
   // The money counts up, one number after the other (a still screen has them in place already).
   if ( !still ) {
-    const c = state.tidy ? TIDY : { count0: STATS_T0 + 120, countStep: STATS_STEP, countDur: 750 };
-    [...root.querySelectorAll(".tsr-result-stage .tsr-count")].forEach((el, i) => {
-      countUp(state, el, Number(el.dataset.to) || 0, c.count0 + i * c.countStep, c.countDur);
-    });
+    const c = state.tidy ? TIDY : state.neat ? NEAT : { count0: STATS_T0 + 120, countStep: STATS_STEP, countDur: 750 };
+    const counts = [...root.querySelectorAll(".tsr-result-stage .tsr-count")];
+    counts.forEach((el, i) => countUp(state, el, Number(el.dataset.to) || 0, c.count0 + i * c.countStep, c.countDur));
+    // Intensos: coins rain while the numbers count.
+    if ( intense && counts.some(el => Number(el.dataset.to) > 0) ) coinRain(state, c.count0, c.countDur + (counts.length - 1) * c.countStep);
   }
   // The best thing: a fanfare (or a chime) and, with full effects, sparks.
-  const spot = state.tidy ? root.querySelector(".tsr-tidy") : root.querySelector(".tsr-spot");
+  const spot = state.tidy ? root.querySelector(".tsr-tidy") : state.neat ? root.querySelector(".tsr-neat") : root.querySelector(".tsr-spot");
   if ( spot ) {
     const rank = Number(spot.dataset.rank) || 0;
-    const art = state.tidy ? root.querySelector(".tsr-t-spot .tsr-t-icon, .is-best .tsr-t-icon") : spot.querySelector(".tsr-spot-art") ?? spot;
-    schedule(state, still ? 0 : state.tidy ? t0 + 150 : SPOT_T0 + 250, () => {
+    const art = state.tidy ? root.querySelector(".tsr-t-spot .tsr-t-icon, .is-best .tsr-t-icon")
+      : state.neat ? root.querySelector(".tsr-n-spot-art") ?? spot
+      : spot.querySelector(".tsr-spot-art") ?? spot;
+    schedule(state, still ? 0 : state.tidy ? t0 + 150 : state.neat ? NEAT.spot : SPOT_T0 + 250, () => {
       if ( rank >= 4 ) sfx.fanfare(rank);
       else sfx.chime(0, rank);
-      if ( sparks && art ) burst(art, Math.max(rank, 3));
+      if ( sparks && art ) burst(art, Math.max(rank, 3) + (intense ? 2 : 0));
+      if ( intense && rank >= 5 ) shake(state, 0.6);
     });
   }
-  // The spoils, one chime each (a still screen plays only the one above).
-  const items = [...root.querySelectorAll(".tsr-pill, .tsr-t-item, .tsr-t-card")];
-  if ( !still ) items.forEach((el, i) => schedule(state, t0 + i * step + 100, () => sfx.chime(i + 1, Number(el.dataset.rank) || 0)));
+  // The spoils, one chime each (a still screen plays only the one above); Intensos: an ink splat each.
+  const items = [...root.querySelectorAll(".tsr-pill, .tsr-t-item, .tsr-t-card, .tsr-n-item")];
+  if ( !still ) {
+    items.forEach((el, i) => schedule(state, t0 + i * step + 100, () => {
+      sfx.chime(i + 1, Number(el.dataset.rank) || 0);
+      if ( intense ) splatAt(state, el, i);
+    }));
+  }
   schedule(state, t0 + items.length * step + 300, () => root.querySelector(".tsr-continue")?.focus({ preventScroll: true }));
+}
+
+/** The result shakes on impact (Efeitos intensos). */
+function shake(state, strength = 1) {
+  const stage = state.root.querySelector(".tsr-result-stage");
+  if ( !stage?.animate ) return;
+  const a = Math.max(5, window.innerHeight * 0.011) * strength;
+  const k = [[0, 0], [-1, 0.6], [0.9, -0.8], [-0.7, 0.9], [0.6, -0.4], [-0.3, 0.3], [0, 0]];
+  state.anims.push(stage.animate(k.map(([x, y], i) => ({
+    transform: `translate(${(x * a).toFixed(1)}px, ${(y * a).toFixed(1)}px) scale(${i && i < k.length - 1 ? 1.012 : 1})`
+  })), { duration: 380 + 120 * strength, easing: "ease-out" }));
+  sfx.thud();
+}
+
+/** Coins falling over the screen while the money counts (Efeitos intensos). */
+function coinRain(state, delay, dur) {
+  schedule(state, delay, () => {
+    const layer = document.createElement("div");
+    layer.className = "tsr-coinrain";
+    state.root.append(layer);
+    const w = window.innerWidth, h = window.innerHeight;
+    const n = Math.min(42, 18 + Math.round(dur / 60));
+    for ( let i = 0; i < n; i++ ) {
+      const c = document.createElement("i");
+      c.className = "tsr-coin-drop";
+      const size = Math.max(10, h * (0.018 + Math.random() * 0.018));
+      c.style.cssText = `left:${(Math.random() * w).toFixed(0)}px;width:${size.toFixed(0)}px;height:${size.toFixed(0)}px`;
+      layer.append(c);
+      const spin = 2 + Math.floor(Math.random() * 4);
+      c.animate([
+        { transform: `translateY(${-size * 2}px) rotate(0deg) scaleX(1)`, opacity: 1 },
+        { transform: `translateY(${(h * 0.55).toFixed(0)}px) rotate(${spin * 90}deg) scaleX(0.25)`, opacity: 1, offset: 0.5 },
+        { transform: `translateY(${(h + size * 2).toFixed(0)}px) rotate(${spin * 180}deg) scaleX(1)`, opacity: 0.9 }
+      ], { duration: 900 + Math.random() * 700, delay: Math.random() * Math.max(200, dur), easing: "cubic-bezier(.45,0,.8,.6)", fill: "both" });
+    }
+    setTimeout(() => layer.remove(), dur + 1900);
+  });
+}
+
+/** An ink splat that pops behind a reward as it lands (Efeitos intensos). */
+function splatAt(state, el, i) {
+  const r = el.getBoundingClientRect();
+  if ( !r.width ) return;
+  const blot = getComputedStyle(el).getPropertyValue("--blot").trim();
+  const s = document.createElement("span");
+  s.className = "tsr-splat";
+  const size = Math.min(Math.max(r.height * 2.6, 60), window.innerHeight * 0.22);
+  s.style.cssText = `left:${(r.left + Math.min(r.width * 0.15, size * 0.5)).toFixed(0)}px;top:${(r.top + r.height / 2).toFixed(0)}px;width:${size.toFixed(0)}px;color:${blot || "var(--tsr-red)"}`;
+  s.innerHTML = splashSVG(state.seed + 500 + i, { fingers: 9, reach: 0.7, drops: 12, holes: 0 });
+  state.root.append(s);
+  s.animate([
+    { transform: "translate(-50%, -50%) scale(0.15) rotate(-30deg)", opacity: 0.95 },
+    { transform: "translate(-50%, -50%) scale(1) rotate(0deg)", opacity: 0.85, offset: 0.35 },
+    { transform: "translate(-50%, -50%) scale(1.08) rotate(4deg)", opacity: 0 }
+  ], { duration: 650, easing: "cubic-bezier(.2,.9,.3,1)", fill: "forwards" });
+  setTimeout(() => s.remove(), 700);
 }
 
 function countUp(state, el, to, delay, dur) {
@@ -603,12 +947,12 @@ function countUp(state, el, to, delay, dur) {
 }
 
 /** Black droplets flung from the middle when the splash lands. */
-function flingDrops(root) {
+function flingDrops(root, count = 26) {
   const layer = document.createElement("div");
   layer.className = "tsr-flecks";
   root.append(layer);
   const cx = window.innerWidth * 0.74, cy = window.innerHeight * 0.42;
-  for ( let i = 0; i < 26; i++ ) {
+  for ( let i = 0; i < count; i++ ) {
     const s = document.createElement("span");
     s.className = `tsr-fleck ${i % 5 === 0 ? "is-red" : ""}`;
     const size = 4 + Math.random() * 14;
@@ -661,14 +1005,24 @@ export function showPrompt({ requestId, nd, mode, title, gmName }, { onRoll, onD
   hidePrompt();
   const seed = seedOf(requestId);
   const look = getLook();
-  const tidy = look.layout !== "manchas";
+  const tidy = familyOf(look.layout) === "quadro";
+  const rebel = look.layout === "rebelde";
   const root = document.createElement("div");
   root.id = PROMPT_ID;
   root.className = `tsr-screen tsr-prompt tsr-layout-${look.layout} tsr-fx-${look.efeitos}${tidy ? " is-tidy" : ""}`;
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Rolar o tesouro");
   const sub = [`ND ${nd}`, MODES[mode]?.label, title].filter(Boolean).join(" · ");
-  root.innerHTML = tidy ? `
+  root.innerHTML = rebel ? `
+    <div class="tsr-veil"></div>
+    <div class="tsr-x-pshards"><i class="a"></i><i class="b"></i></div>
+    <div class="tsr-x-prompt">
+      <p class="tsr-x-pkicker">${escapeHTML(gmName || "O mestre")} pede que você role</p>
+      <h2 class="tsr-x-title">${ransomHTML("O TESOURO!", seed)}</h2>
+      <p class="tsr-x-psub">${escapeHTML(sub)}</p>
+      <button type="button" class="tsr-x-roll" data-tsr="roll"><span class="tsr-roll-die">${D10_SVG}</span> Rolar os dados</button>
+      <button type="button" class="tsr-later" data-tsr="later">Agora não</button>
+    </div>` : tidy ? `
     <div class="tsr-veil"></div>
     <div class="tsr-t-prompt">
       <p class="tsr-t-kicker">${escapeHTML(gmName || "O mestre")} pede que você role</p>

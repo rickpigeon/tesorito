@@ -1,13 +1,5 @@
-/**
- * Tesorito: the full-screen show. Two phases:
- *   1. dice: the percentile d10s of each column roll are thrown in, bounce and land on the result
- *      (the faces are the real ones of the treasure), then the table row of each roll shows;
- *   2. result: an ink splash takes the screen, the title slams in, the loot comes in on brush strokes,
- *      the known value counts up and the best item gets the spotlight.
- * The same treasure object plays on every client (it comes from the GM through the socket).
- */
-import { COINS, COLUMNS, MODES, MODULE_ID, RARITY_RANK, escapeHTML, fmt, rng } from "./constants.mjs";
-import { allEntries, bestEntry, coinTotals, displayGroups, isEmpty, totalValue } from "./generator.mjs";
+import { COINS, COLUMNS, MODES, MODULE_ID, RARITY_RANK, commas, escapeHTML, fmt, rng } from "./constants.mjs";
+import { allEntries, bestEntry, cleanTreasure, coinTotals, displayGroups, isEmpty, totalValue } from "./generator.mjs";
 import { percentileFaces } from "./dice.mjs";
 import { D10_SVG, INK_DEFS, brushSVG, burstSVG, iconSVG, splashSVG } from "./ink.mjs";
 import { entranceOf, familyOf, getLook, lively, normLook } from "./theme.mjs";
@@ -17,14 +9,11 @@ const ROOT_ID = "tesorito-screen";
 const PROMPT_ID = "tesorito-prompt";
 let current = null;
 
-/* Result timeline (ms after the splash), kept in step with the CSS delays. */
 const STATS_T0 = 800;
 const STATS_STEP = 180;
 const SPOT_T0 = 900;
 const PILLS_T0 = 1200;
-/* The tidy layouts are quicker: the panel fades in, the numbers count, the rows come in one after the other. */
 const TIDY = { t0: 380, count0: 260, countStep: 110, countDur: 650 };
-/* The ink layouts with a grid (Faixas, Respingos, Rebelde): head, money and spotlight first, then the loot. */
 const NEAT = { t0: 1000, count0: 600, countStep: 140, countDur: 750, spot: 850 };
 
 const RARITY_TAG = {
@@ -57,10 +46,6 @@ function seedOf(text) {
 
 const prettyRaw = raw => String(raw ?? "").replace(/(\d)x(\d)/g, "$1×$2");
 
-/* ------------------------------------------------------------------ */
-/*  Markup                                                             */
-/* ------------------------------------------------------------------ */
-
 function diceHTML(t, seed) {
   const counts = {};
   const totals = {};
@@ -87,7 +72,6 @@ function diceHTML(t, seed) {
 
 const modeTagOf = t => (t.mode === "dobro" ? "Dobro ×2" : t.mode === "metade" ? "Metade" : "Padrão");
 
-/** Coins by kind and the riquezas (no total). `short` is the label of the tidy layouts. */
 function moneyRows(t) {
   const halved = t.mode === "metade";
   const coins = coinTotals(t);
@@ -109,12 +93,10 @@ function moneyRows(t) {
   return rows;
 }
 
-/** The money column of the ink layout: coins by kind, riquezas, and the known value (last, in red). */
 function statRows(t) {
   const rows = moneyRows(t);
   const total = totalValue(t);
   const modeTag = modeTagOf(t);
-  // A single line that already is the whole value (only T$ coins): show it once, as the total.
   if ( rows.length === 1 && rows[0].unit === "T$" && rows[0].num === total ) {
     return [{ ...rows[0], tag: modeTag, total: true }];
   }
@@ -122,16 +104,14 @@ function statRows(t) {
   return rows;
 }
 
-/** A number that counts up on screen (or is already there, when the screen is still). */
 function countHTML(num, still) {
   const to = Math.round(num * 10) / 10;
   return `<b class="tsr-count" data-to="${to}">${still ? fmt(to) : "0"}</b>`;
 }
 
-/** Value and detail of an item group (the value leaves the detail and gets its own place). */
 function itemBits(g) {
   const value = typeof g.value === "number" && g.value > 0 ? `${fmt(g.value)} T$` : "";
-  const detail = value ? String(g.detail ?? "").replace(/ · [\d.,]+ T\$$/, "") : String(g.detail ?? "");
+  const detail = commas(value ? String(g.detail ?? "").replace(/ · [\d.,]+ T\$$/, "") : g.detail);
   return { value, detail };
 }
 
@@ -142,7 +122,7 @@ function statsHTML(t, seed, still) {
   const dx = dy * 0.46;
   return rows.map((r, i) => {
     const x = 40 - i * dx, y = 8 + i * dy;
-    const tag = r.tag ? `<span class="tsr-stat-tag"><span class="tsr-stat-tag-brush">${brushSVG(seed + 600 + i, { w: 500, h: 90, dry: 0.3, bristles: 9, spatter: 2 })}</span><span class="tsr-stat-tag-text">${escapeHTML(r.tag)}</span><span class="tsr-star">✦</span></span>` : "";
+    const tag = r.tag ? `<span class="tsr-stat-tag"><span class="tsr-stat-tag-brush">${brushSVG(seed + 600 + i, { w: 500, h: 90, dry: 0.3, bristles: 9, spatter: 2 })}</span><span class="tsr-stat-tag-text">${escapeHTML(r.tag)}</span><span class="tsr-star"></span></span>` : "";
     return `<li class="tsr-stat${r.total ? " is-total" : ""}" style="--i:${i};left:${x.toFixed(2)}vw;top:${y.toFixed(2)}vh">
       <span class="tsr-stat-main">
         <span class="tsr-stat-num">${countHTML(r.num, still)}<em>${escapeHTML(r.unit)}</em></span>
@@ -163,7 +143,6 @@ function pillHTML(g, i, bestId) {
   </li>`;
 }
 
-/** The best thing of the treasure: the best item, or the coins, or nothing. */
 function spotData(t) {
   const best = bestEntry(t);
   const total = totalValue(t);
@@ -172,7 +151,7 @@ function spotData(t) {
     if ( best.parts?.length ) detail = best.parts.map(p => (p.double ? `${p.name} (conta como 2)` : p.name)).join(", ");
     else {
       const segs = String(best.detail ?? "").split(" · ").filter(x => !/^[\d.,]+ T\$$/.test(x));
-      detail = segs.slice(1).join(" · ") || (best.specific ? segs[0] : "");
+      detail = segs.slice(1).join(", ") || (best.specific ? segs[0] : "");
     }
     if ( best.value ) detail = `${detail}${detail ? " · " : ""}${fmt(best.value)} T$`;
     return { item: true, icon: best.icon, rarity: best.rarity, tag: RARITY_TAG[best.rarity] ?? "Item", name: best.name, detail };
@@ -181,7 +160,6 @@ function spotData(t) {
   return { item: false, icon: "nada", rarity: "nada", tag: "Nada", name: "O baú estava vazio", detail: "Só poeira, teias e um cheiro estranho." };
 }
 
-/** Right side of the ink layout: the best thing of the treasure, big. */
 function spotHTML(t, seed) {
   const s = spotData(t);
   return `<section class="tsr-spot tsr-r-${s.rarity}" data-rank="${RARITY_RANK[s.rarity] ?? 0}">
@@ -204,7 +182,7 @@ function resultHTML(t, seed, host, still) {
   const title = empty ? "NADA" : "TESOURO";
   const letters = [...title].map((ch, i) => `<span style="--l:${i}">${escapeHTML(ch)}</span>`).join("");
   const ribbon = [`ND ${t.nd}`, t.title].filter(Boolean).join(" · ");
-  const meta = [t.rolledBy ? `rolado por ${t.rolledBy}` : "", ...t.checks.map(c => `${COLUMNS[c.column]?.short ?? c.column} d% ${c.roll}`)].filter(Boolean).join(" · ");
+  const meta = [t.rolledBy ? `rolado por ${t.rolledBy}` : "", ...t.checks.map(c => `${COLUMNS[c.column]?.short ?? c.column} d% ${c.roll}`)].filter(Boolean).join(", ");
   const pills = n
     ? groups.map((g, i) => pillHTML(g, i, best?.id)).join("")
     : `<li class="tsr-pill tsr-r-nada" style="--i:0"><span class="tsr-pill-icon">${iconSVG("nada")}</span><span class="tsr-pill-txt"><b>Nenhum item</b><small>${empty ? "Nada nas duas colunas." : "Só dinheiro desta vez."}</small></span><span class="tsr-pill-end"></span></li>`;
@@ -236,8 +214,6 @@ function resultHTML(t, seed, host, still) {
     </footer>`;
 }
 
-/* ---------------- tidy layouts: Painel, Lista, Cartas ---------------- */
-
 function itemRowHTML(g, i, best) {
   const { value, detail } = itemBits(g);
   const ref = g.ref ? `<span class="tsr-t-ref">${detail ? " · " : ""}${escapeHTML(g.ref)}</span>` : "";
@@ -262,14 +238,6 @@ function itemCardHTML(g, i, best) {
   </li>`;
 }
 
-/**
- * The result in one tidy panel in the middle of the screen.
- * @param {object} t
- * @param {"painel"|"lista"|"cartas"} layout
- * @param {object} [o]
- * @param {boolean} [o.host]   "Fechar para todos"
- * @param {boolean} [o.still]  numbers already in place (no count-up): no effects, and the look window's preview
- */
 export function tidyHTML(t, layout, { host = false, still = false } = {}) {
   const empty = isEmpty(t);
   const best = bestEntry(t);
@@ -281,7 +249,7 @@ export function tidyHTML(t, layout, { host = false, still = false } = {}) {
   const n = groups.length;
   const coins = moneyRows(t);
   const kicker = [`ND ${t.nd}`, t.title].filter(Boolean).join(" · ");
-  const meta = [t.rolledBy ? `rolado por ${t.rolledBy}` : "", ...t.checks.map(c => `${COLUMNS[c.column]?.short ?? c.column} d% ${c.roll}`)].filter(Boolean).join(" · ");
+  const meta = [t.rolledBy ? `rolado por ${t.rolledBy}` : "", ...t.checks.map(c => `${COLUMNS[c.column]?.short ?? c.column} d% ${c.roll}`)].filter(Boolean).join(", ");
 
   const head = side => `<header class="tsr-t-head">
       <div class="tsr-t-titles">
@@ -342,9 +310,6 @@ export function tidyHTML(t, layout, { host = false, still = false } = {}) {
   </div>`;
 }
 
-/* ---------------- ink layouts with a grid: Faixas, Respingos, Rebelde ---------------- */
-
-/* Kinds of loot, in the order Faixas lists them (the first that matches a rarity takes the item). */
 const LOOT_TIERS = [
   { id: "magico", label: "Mágicos", has: r => String(r).startsWith("magico") },
   { id: "superior", label: "Superiores", has: r => r === "superior" },
@@ -357,7 +322,6 @@ const continueHTML = host => `<button type="button" class="tsr-continue" data-ts
 const refHTML = (g, detail) => (g.ref ? `<span class="tsr-n-ref">${detail ? " · " : ""}${escapeHTML(g.ref)}</span>` : "");
 const rankOf = g => RARITY_RANK[g.rarity] ?? 0;
 
-/** What the organized ink layouts show: the loot with the best item first, the money, the spotlight. */
 function lootData(t) {
   const best = bestEntry(t);
   const groups = displayGroups(t).filter(g => g.kind !== "moedas");
@@ -373,12 +337,11 @@ function lootData(t) {
     spot: spotData(t),
     mode: modeTagOf(t),
     kicker: [`ND ${t.nd}`, t.title].filter(Boolean).join(" · "),
-    meta: [t.rolledBy ? `rolado por ${t.rolledBy}` : "", ...t.checks.map(c => `${COLUMNS[c.column]?.short ?? c.column} d% ${c.roll}`)].filter(Boolean).join(" · "),
+    meta: [t.rolledBy ? `rolado por ${t.rolledBy}` : "", ...t.checks.map(c => `${COLUMNS[c.column]?.short ?? c.column} d% ${c.roll}`)].filter(Boolean).join(", "),
     noLoot: empty ? "Nada nas duas colunas: só poeira, teias e um cheiro estranho." : "Nenhum item. Só dinheiro desta vez."
   };
 }
 
-/** Letters cut out of different papers (Rebelde): each one boxed, turned and sized a little differently. */
 function ransomHTML(text, seed) {
   const R = rng(seed);
   let prev = -1;
@@ -395,7 +358,6 @@ function ransomHTML(text, seed) {
   }).join("");
 }
 
-/** Faixas: the title on a black brush band, the money on strokes at the left, the spotlight and the loot by kind at the right. */
 function faixasHTML(d, seed, still) {
   const n = d.groups.length;
   const coins = d.coins.map((r, i) => `<li class="tsr-f-coin" style="--i:${i}">
@@ -449,7 +411,6 @@ function faixasHTML(d, seed, still) {
     </section>`;
 }
 
-/** Respingos: the title on a red splash, the money as ink medallions, every reward on a splash of its rarity. */
 function respingosHTML(d, seed, still) {
   const n = d.groups.length;
   const coins = d.coins.map((r, i) => `<li class="tsr-s-coin" style="--i:${i}">
@@ -495,7 +456,6 @@ function respingosHTML(d, seed, still) {
     </section>`;
 }
 
-/** Rebelde: red, black and white; cut-out letters, a numbered loot list on slanted bars, the total in a starburst. */
 function rebeldeHTML(d, seed, still) {
   const n = d.groups.length;
   const s = d.spot;
@@ -549,14 +509,6 @@ function rebeldeHTML(d, seed, still) {
     </section>`;
 }
 
-/**
- * The result on an ink screen with the money and the loot in order.
- * @param {object} t
- * @param {"faixas"|"respingos"|"rebelde"} layout
- * @param {object} [o]
- * @param {boolean} [o.host]   "Fechar para todos"
- * @param {boolean} [o.still]  numbers already in place (no count-up): no effects, and the look window's preview
- */
 export function neatHTML(t, layout, { host = false, still = false } = {}) {
   const seed = seedOf(t.id);
   const d = lootData(t);
@@ -567,9 +519,6 @@ export function neatHTML(t, layout, { host = false, still = false } = {}) {
   </div>`;
 }
 
-/* ---------------- entrances and extra ink (Aparência > Entrada, Efeitos intensos) ---------------- */
-
-/** The overlay that brings the result in. */
 function entranceHTML(kind, seed) {
   if ( kind === "explosao" ) return `<div class="tsr-wipe">${splashSVG(seed + 51, { fingers: 14, reach: 0.9, drops: 30 })}</div>`;
   if ( kind === "corte" ) return `<div class="tsr-entry tsr-entry-corte"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="flash"></i></div>`;
@@ -591,7 +540,6 @@ function entranceHTML(kind, seed) {
   return "";
 }
 
-/** Ink running down from the top edge (Efeitos intensos). */
 function dripsHTML(seed) {
   const R = rng(seed + 90);
   const drips = Array.from({ length: 15 }, (_, i) => {
@@ -603,10 +551,6 @@ function dripsHTML(seed) {
   el.innerHTML = drips;
   return el;
 }
-
-/* ------------------------------------------------------------------ */
-/*  Lifecycle                                                          */
-/* ------------------------------------------------------------------ */
 
 function schedule(state, ms, fn) {
   const id = setTimeout(() => {
@@ -623,20 +567,10 @@ function clearAll(state) {
   state.intervals = [];
 }
 
-export const isShowing = () => !!current;
 export const currentId = () => current?.id ?? null;
 
-/**
- * Show a treasure on this screen. Resolves when it closes.
- * @param {object} t                   the treasure (generator.mjs)
- * @param {object} [opts]
- * @param {boolean} [opts.host]        the GM who revealed it: "Fechar para todos"
- * @param {Function} [opts.onClose]    called once when this screen closes (by the button, Esc or remotely)
- * @param {boolean} [opts.skipDice]    straight to the result
- * @param {object} [opts.vars]         CSS variables for this screen only (the look window's preview)
- * @param {object} [opts.look]         a look (theme.mjs) instead of the saved one: layout and effects (the preview)
- */
-export function playTreasure(t, opts = {}) {
+export function playTreasure(treasure, opts = {}) {
+  const t = cleanTreasure(treasure);
   closeTreasure(null, { instant: true });
   const look = normLook(opts.look ?? getLook());
   const family = familyOf(look.layout);
@@ -669,7 +603,6 @@ export function playTreasure(t, opts = {}) {
     ${reduced ? "" : entranceHTML(entranceOf(look), seed)}
     <div class="tsr-stage tsr-result-stage">${result}</div>
     <p class="tsr-hint">Clique para pular</p>`;
-  // Intensos: ink runs down from the top, behind the content (after the paper, when there is one).
   if ( intense ) {
     const stage = root.querySelector(".tsr-result-stage");
     const paper = stage.querySelector(".tsr-bg, .tsr-n-bg");
@@ -706,14 +639,13 @@ export function playTreasure(t, opts = {}) {
   return done;
 }
 
-/** Close the screen (this client). `id` null closes whatever is open. */
 export function closeTreasure(id = null, { instant = false } = {}) {
   if ( !current || (id && current.id !== id) ) return;
   const state = current;
   current = null;
   state.done = true;
   clearAll(state);
-  state.anims.forEach(a => { try { a.cancel(); } catch { /* gone */ } });
+  state.anims.forEach(a => { try { a.cancel(); } catch { } });
   document.removeEventListener("keydown", state.onKey, true);
   state.root.removeAttribute("id");
   if ( instant ) state.root.remove();
@@ -736,10 +668,6 @@ function finish(state, byUser) {
     }
   }
 }
-
-/* ------------------------------------------------------------------ */
-/*  Phase 1: dice                                                      */
-/* ------------------------------------------------------------------ */
 
 function randomFace(kind) {
   return kind === "tens" ? String(Math.floor(Math.random() * 10) * 10).padStart(2, "0") : String(Math.floor(Math.random() * 10));
@@ -775,7 +703,6 @@ function throwDice(state) {
       { transform: `translate(0px, 0px) rotate(${rf}deg) scale(1)` }
     ], { duration: dur, delay, fill: "both" });
     state.anims.push(anim);
-    // Faces spin while the die is in the air.
     schedule(state, delay, () => {
       const id = setInterval(() => { face.textContent = randomFace(el.dataset.kind); }, 55);
       state.intervals.push(id);
@@ -807,15 +734,11 @@ function showLabels(state, quick = false) {
   schedule(state, hold, () => showResult(state));
 }
 
-/* ------------------------------------------------------------------ */
-/*  Phase 2: result                                                    */
-/* ------------------------------------------------------------------ */
-
 function showResult(state) {
   if ( state.phase !== "dice" || state.done ) return;
   state.phase = "result";
   clearAll(state);
-  for ( const a of state.anims ) { try { a.finish(); } catch { /* ok */ } }
+  for ( const a of state.anims ) { try { a.finish(); } catch { } }
   for ( const el of state.root.querySelectorAll(".tsr-die") ) land(el);
   const root = state.root;
   root.classList.remove("tsr-phase-dice");
@@ -837,15 +760,12 @@ function showResult(state) {
 
   const t0 = parseFloat(root.style.getPropertyValue("--t0")) || 0;
   const step = parseFloat(root.style.getPropertyValue("--step")) || 0;
-  // The money counts up, one number after the other (a still screen has them in place already).
   if ( !still ) {
     const c = state.tidy ? TIDY : state.neat ? NEAT : { count0: STATS_T0 + 120, countStep: STATS_STEP, countDur: 750 };
     const counts = [...root.querySelectorAll(".tsr-result-stage .tsr-count")];
     counts.forEach((el, i) => countUp(state, el, Number(el.dataset.to) || 0, c.count0 + i * c.countStep, c.countDur));
-    // Intensos: coins rain while the numbers count.
     if ( intense && counts.some(el => Number(el.dataset.to) > 0) ) coinRain(state, c.count0, c.countDur + (counts.length - 1) * c.countStep);
   }
-  // The best thing: a fanfare (or a chime) and, with full effects, sparks.
   const spot = state.tidy ? root.querySelector(".tsr-tidy") : state.neat ? root.querySelector(".tsr-neat") : root.querySelector(".tsr-spot");
   if ( spot ) {
     const rank = Number(spot.dataset.rank) || 0;
@@ -859,7 +779,6 @@ function showResult(state) {
       if ( intense && rank >= 5 ) shake(state, 0.6);
     });
   }
-  // The spoils, one chime each (a still screen plays only the one above); Intensos: an ink splat each.
   const items = [...root.querySelectorAll(".tsr-pill, .tsr-t-item, .tsr-t-card, .tsr-n-item")];
   if ( !still ) {
     items.forEach((el, i) => schedule(state, t0 + i * step + 100, () => {
@@ -870,7 +789,6 @@ function showResult(state) {
   schedule(state, t0 + items.length * step + 300, () => root.querySelector(".tsr-continue")?.focus({ preventScroll: true }));
 }
 
-/** The result shakes on impact (Efeitos intensos). */
 function shake(state, strength = 1) {
   const stage = state.root.querySelector(".tsr-result-stage");
   if ( !stage?.animate ) return;
@@ -882,7 +800,6 @@ function shake(state, strength = 1) {
   sfx.thud();
 }
 
-/** Coins falling over the screen while the money counts (Efeitos intensos). */
 function coinRain(state, delay, dur) {
   schedule(state, delay, () => {
     const layer = document.createElement("div");
@@ -907,7 +824,6 @@ function coinRain(state, delay, dur) {
   });
 }
 
-/** An ink splat that pops behind a reward as it lands (Efeitos intensos). */
 function splatAt(state, el, i) {
   const r = el.getBoundingClientRect();
   if ( !r.width ) return;
@@ -946,7 +862,6 @@ function countUp(state, el, to, delay, dur) {
   });
 }
 
-/** Black droplets flung from the middle when the splash lands. */
 function flingDrops(root, count = 26) {
   const layer = document.createElement("div");
   layer.className = "tsr-flecks";
@@ -969,7 +884,6 @@ function flingDrops(root, count = 26) {
   setTimeout(() => layer.remove(), 1400);
 }
 
-/** Gold sparks out of an element (the spotlight art). */
 function burst(el, rank) {
   const r = el.getBoundingClientRect();
   const layer = document.createElement("div");
@@ -992,15 +906,8 @@ function burst(el, rank) {
   setTimeout(() => layer.remove(), 1500);
 }
 
-/* ------------------------------------------------------------------ */
-/*  Player prompt ("O mestre pede que você role o tesouro")            */
-/* ------------------------------------------------------------------ */
-
 let promptState = null;
 
-/**
- * Ask this player to roll. `onRoll` must return a Promise (the query to the GM); `onDismiss` when they say no.
- */
 export function showPrompt({ requestId, nd, mode, title, gmName }, { onRoll, onDismiss } = {}) {
   hidePrompt();
   const seed = seedOf(requestId);
@@ -1012,7 +919,7 @@ export function showPrompt({ requestId, nd, mode, title, gmName }, { onRoll, onD
   root.className = `tsr-screen tsr-prompt tsr-layout-${look.layout} tsr-fx-${look.efeitos}${tidy ? " is-tidy" : ""}`;
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Rolar o tesouro");
-  const sub = [`ND ${nd}`, MODES[mode]?.label, title].filter(Boolean).join(" · ");
+  const sub = [`ND ${nd}`, MODES[mode]?.label, title].filter(Boolean).join(", ");
   root.innerHTML = rebel ? `
     <div class="tsr-veil"></div>
     <div class="tsr-x-pshards"><i class="a"></i><i class="b"></i></div>

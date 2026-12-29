@@ -1,13 +1,3 @@
-/**
- * Converts the tabs of the treasure spreadsheet (exported as CSV into tools/planilha/) into scripts/tables.mjs.
- *
- *   node tools/build-tables.mjs
- *
- * The spreadsheet: "Geração de Tesouros em Tormenta20" (Guilherme Dei Svaldi; riquezas adicionais: Rafael Dei Svaldi),
- * https://docs.google.com/spreadsheets/d/18n22comQYq8L1QSucDbIecWnNsrjJb-paQUoU0FkX5Y
- * To refresh it, export each tab as CSV (File > Download > CSV, or .../export?format=csv&gid=<tab>) with the names below.
- * Every table is checked: its d% ranges must cover 1..max with no gap or overlap, or the build stops.
- */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +6,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SHEETS = path.join(ROOT, "tools", "planilha");
 const OUT = path.join(ROOT, "scripts", "tables.mjs");
 
-/* ---------- CSV ---------- */
 function parseCSV(text) {
   const rows = [];
   let row = [], field = "", quoted = false;
@@ -40,7 +29,6 @@ function parseCSV(text) {
 }
 const read = name => parseCSV(fs.readFileSync(path.join(SHEETS, `${name}.csv`), "utf8"));
 
-/* ---------- small parsers ---------- */
 const RANGE = /^(\d{1,3})(?:\s*-\s*(\d{1,3}))?$/;
 function range(text) {
   const m = RANGE.exec(String(text ?? "").trim());
@@ -51,14 +39,12 @@ function range(text) {
 const brNumber = text => Number(String(text).replace(/\./g, "").replace(",", "."));
 const page = text => (/^\d+$/.test(text) ? Number(text) : null);
 
-/** "2d6+1x100" → { dice: "2d6+1", mult: 100 } ; "4d4" → { dice: "4d4", mult: 1 } */
 function diceTimes(text) {
   const m = /^(\d+d\d+(?:[+-]\d+)?)\s*(?:x\s*([\d.]+))?$/i.exec(text.trim());
   if ( !m ) throw new Error(`Fórmula não reconhecida: "${text}"`);
   return { dice: m[1].toLowerCase(), mult: m[2] ? brNumber(m[2]) : 1 };
 }
 
-/** Strips the trailing asterisks of a name and returns how many there were. */
 function stars(name) {
   const m = /^(.*?)(\*+)\s*$/.exec(name);
   return m ? { name: m[1].trim(), stars: m[2].length } : { name: name.trim(), stars: 0 };
@@ -66,7 +52,6 @@ function stars(name) {
 
 const TIER = { menor: "menor", menores: "menor", "média": "media", "médias": "media", maior: "maior", maiores: "maior" };
 
-/** A cell of the "Dinheiro" column. */
 function moneySpec(raw) {
   const text = raw.replace(/\s+/g, " ").trim();
   if ( text === "—" || text === "-" ) return { kind: "nada" };
@@ -77,7 +62,6 @@ function moneySpec(raw) {
   throw new Error(`Dinheiro não reconhecido: "${raw}"`);
 }
 
-/** A cell of the "Itens" column. */
 function itemSpec(raw) {
   let text = raw.replace(/\s+/g, " ").trim();
   if ( text === "—" || text === "-" ) return { kind: "nada" };
@@ -96,7 +80,6 @@ function itemSpec(raw) {
   throw new Error(`Item não reconhecido: "${raw}"`);
 }
 
-/* ---------- coverage check ---------- */
 function checkCoverage(label, rows, max = 100) {
   const sorted = [...rows].sort((a, b) => a.min - b.min);
   let next = 1;
@@ -108,10 +91,8 @@ function checkCoverage(label, rows, max = 100) {
   if ( next - 1 !== max ) throw new Error(`${label}: termina em ${next - 1}, esperava ${max}`);
 }
 
-/* ---------- column groups (several tables side by side) ---------- */
 const isTitle = text => !!text && /[A-ZÀ-Ý]/.test(text) && text === text.toUpperCase() && !RANGE.test(text) && text !== "D%";
 
-/** Rows of a column group, split by the ALL-CAPS titles. Returns { TITLE: [cells...] }. */
 function groupSections(rows, col, width) {
   const out = {};
   let current = null;
@@ -125,7 +106,6 @@ function groupSections(rows, col, width) {
   return out;
 }
 
-/* ---------- Tesouro por ND ---------- */
 function buildND() {
   const rows = read("nd");
   const table = {};
@@ -151,9 +131,7 @@ function buildND() {
   return { order, table };
 }
 
-/* ---------- Riquezas ---------- */
 function splitExamples(line) {
-  // Split on commas outside parentheses; "…, como canela, gorad, pimenta ou sal" stays one item.
   const parts = [];
   let depth = 0, cur = "";
   for ( const ch of line ) {
@@ -198,7 +176,6 @@ function buildRiquezas() {
   for ( const tier of ["menor", "media", "maior"] ) {
     checkCoverage(`Riquezas ${tier}`, out.filter(r => r[tier]).map(r => ({ min: r[tier][0], max: r[tier][1] })));
   }
-  // Optional 1d20 "Espaços das riquezas" table.
   const start = rows.findIndex(r => r[0] === "ESPAÇOS DAS RIQUEZAS");
   spaces = [];
   for ( const r of rows.slice(start + 2) ) {
@@ -210,7 +187,6 @@ function buildRiquezas() {
   return { list: out, spaces };
 }
 
-/* ---------- simple d% lists ---------- */
 function simpleList(label, sections, title, map, max = 100) {
   const rows = sections[title];
   if ( !rows ) throw new Error(`${label}: seção "${title}" não encontrada`);
@@ -302,7 +278,6 @@ function buildAcessorios() {
   };
 }
 
-/* ---------- write ---------- */
 const nd = buildND();
 const riquezas = buildRiquezas();
 const data = {
@@ -319,7 +294,7 @@ const data = {
 };
 
 const header = `/**
- * Tesorito: tabelas de tesouro. ARQUIVO GERADO por tools/build-tables.mjs, não edite à mão.
+ * Tesorito: tabelas de tesouro.
  *
  * Fonte: planilha "Geração de Tesouros em Tormenta20" (atualização da Tabela 8-1 do livro básico com
  * Ameaças de Arton, Deuses de Arton e Heróis de Arton).

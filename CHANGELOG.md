@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+- Corrige uma falha de segurança: um jogador podia mandar um tesouro forjado com código dentro para a tela do mestre. Atualize se os seus jogadores têm acesso ao console do navegador.
+- Dois jogadores que rolam quase juntos agora têm os tesouros mostrados um depois do outro: o próximo começa quando o mestre fecha o atual. Antes o segundo apagava o primeiro no meio dos dados.
+- O registro no chat sai sempre, mesmo se a tela for fechada antes do resultado.
+- Ícones novos em todas as janelas.
+- Textos pequenos maiores e com mais contraste, foco visível no teclado e respeito a "reduzir movimento" também nas janelas.
+- A prévia e o chat escrevem "nada" na coluna vazia, e uma quantidade fixa não aparece mais como "1: + 1 = 1".
+- Entradas sem o efeito de mola.
+
 ## 1.3.0
 
 **Fontes do StarDust's Custom Fonts**

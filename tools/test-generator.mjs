@@ -1,7 +1,3 @@
-/**
- * Node checks of the generator (no Foundry):  node tools/test-generator.mjs
- * Rolls thousands of treasures for every ND and mode and checks the rules the spreadsheet states.
- */
 import { ND_TABLE, POCOES, MAGICOS, SUPERIORES } from "../scripts/tables.mjs";
 import { ND_LIST, allEntries, bestEntry, chooseType, coinTotals, displayGroups, generateTreasure, rerollCheck, rerollEntry, rollColumn, totalValue } from "../scripts/generator.mjs";
 import { percentileFaces, rollText } from "../scripts/dice.mjs";
@@ -71,7 +67,6 @@ for ( const nd of ND_LIST ) {
   }
 }
 
-/* Forced rows. */
 const r1 = rollColumn("20", "itens", "padrao", rand, 100);
 ok(r1.spec.kind === "magico" && r1.spec.tier === "maior" && r1.spec.twoD, "ND 20 itens 100 = Mágico (maior) 2D");
 const r2 = rollColumn("1/4", "dinheiro", "padrao", rand, 30);
@@ -79,7 +74,6 @@ ok(r2.spec.kind === "nada" && r2.entries.length === 0, "ND 1/4 dinheiro 30 = nad
 const r3 = rollColumn("12", "itens", "padrao", rand, 50);
 ok(r3.spec.kind === "pocao" && r3.spec.plus && r3.count.formula === "1d3+1", "ND 12 itens 50 = 1d3+1 poções +%");
 
-/* Editing. */
 let t = generateTreasure({ nd: "15", mode: "dobro", rand });
 const before = JSON.stringify(t);
 const c0 = t.checks[0];
@@ -102,13 +96,11 @@ if ( twoD ) {
   ok(allEntries(t3).length === allEntries(t2).length, "rerollEntry mantém a quantidade");
 }
 
-/* Dice helpers. */
 ok(JSON.stringify(percentileFaces(47)) === '["40","7"]', "d% 47 → 40 e 7");
 ok(JSON.stringify(percentileFaces(100)) === '["00","0"]', "d% 100 → 00 e 0");
 ok(JSON.stringify(percentileFaces(5)) === '["00","5"]', "d% 5 → 00 e 5");
 ok(rollText({ formula: "3d8", results: [4, 7, 2], bonus: 0, total: 13 }, { mult: 10 }) === "3d8×10: 4 + 7 + 2 = 13", "rollText");
 
-/* Sample output. */
 const sample = generateTreasure({ nd: "9", mode: "dobro", title: "Covil do necromante", rand: rng(7) });
 console.log(`\nExemplo ND 9 dobro:`);
 for ( const c of sample.checks ) console.log(`  ${c.column} d% ${c.roll} → ${c.raw}${c.count ? ` (${c.count.formula} = ${c.count.total})` : ""}`);

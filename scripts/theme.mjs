@@ -1,15 +1,3 @@
-/**
- * Tesorito: the look of the treasure screen. World setting "aparencia", set by the GM in "Aparência".
- *
- *  - A palette: one of PALETTES, or "personalizada" with the GM's own five colours (COLOR_ROLES).
- *  - Fonts for titles and numbers, and for texts: the font embedded in the module (Playfair Display) or any
- *    font Foundry knows, including the ones the GM adds in Foundry's own font settings.
- *  - A size for the titles, for fonts that run wider or narrower than Playfair.
- *  - How the result is organized (LAYOUTS) and how much movement it has (EFFECTS).
- *
- * The dark and light shades, and the colour of text on each ink, are derived here and set as CSS variables
- * in one <style> element, on every client (the setting's onChange runs everywhere).
- */
 import { MODULE_ID } from "./constants.mjs";
 
 export const SETTING = "aparencia";
@@ -20,13 +8,6 @@ export const SCALE = { min: 70, max: 130, step: 5 };
 const STYLE_ID = `${MODULE_ID}-theme`;
 const SCOPE = ".tsr-screen, .tesorito-app, .tesorito-chat, .tesorito-look";
 
-/**
- * How the result screen is organized, in three families (screen.mjs):
- *  - "manchas": the ink spread over the whole screen (resultHTML);
- *  - "tinta": ink screens with the rewards in a grid (neatHTML): Faixas, Respingos, Rebelde;
- *  - "quadro": one tidy panel in the middle of the screen, no ink (tidyHTML): Painel, Lista, Cartas.
- * `entrada` is the entrance the layout uses when the GM leaves it on "Automática".
- */
 export const LAYOUTS = {
   manchas: { family: "manchas", entrada: "explosao", label: "Manchas", hint: "Tinta espalhada pela tela inteira: título girado, dinheiro em escada, destaque e espólios em faixas." },
   faixas: { family: "tinta", entrada: "pincelada", label: "Faixas", hint: "Tinta com tudo alinhado: título numa pincelada preta, dinheiro em faixas à esquerda, destaque e espólios por tipo à direita." },
@@ -37,7 +18,6 @@ export const LAYOUTS = {
   cartas: { family: "quadro", entrada: "nenhuma", label: "Cartas", hint: "Cada item numa carta, em grade, com o dinheiro e o total no alto." }
 };
 
-/** The families, in the order the look window shows them. */
 export const FAMILIES = {
   tinta: { label: "Com tinta", layouts: ["manchas", "faixas", "respingos", "rebelde"] },
   quadro: { label: "Quadro limpo", layouts: ["painel", "lista", "cartas"] }
@@ -45,7 +25,6 @@ export const FAMILIES = {
 
 export const familyOf = layout => LAYOUTS[layout]?.family ?? "manchas";
 
-/** How much the result screen moves. The dice keep their own setting (Animação dos dados). */
 export const EFFECTS = {
   intensos: { label: "Intensos", hint: "Tudo dos Completos e mais: a tela treme no impacto, a tinta escorre, cada recompensa chega com um respingo, chovem moedas enquanto o valor conta e um brilho passa pelo destaque." },
   completos: { label: "Completos", hint: "Respingos, faíscas e entradas com impacto." },
@@ -53,13 +32,8 @@ export const EFFECTS = {
   nenhum: { label: "Nenhum", hint: "O resultado aparece pronto, parado, com um único som." }
 };
 
-/** True when the effects level plays the big moves (respingos, entradas). */
 export const lively = efeitos => efeitos === "completos" || efeitos === "intensos";
 
-/**
- * How the result arrives after the dice (only with Completos or Intensos). "auto" is the layout's own
- * (LAYOUTS[layout].entrada).
- */
 export const ENTRANCES = {
   auto: { label: "Automática", hint: "Cada organização usa a sua: Manchas explode, Faixas passa uma pincelada, Respingos pinga, Rebelde corta; os quadros limpos só aparecem." },
   explosao: { label: "Explosão", hint: "Uma mancha explode do meio e cobre a tela." },
@@ -69,7 +43,6 @@ export const ENTRANCES = {
   nenhuma: { label: "Nenhuma", hint: "O resultado aparece sem transição." }
 };
 
-/** The entrance that plays for a look (auto resolved; none when the effects are calm). */
 export function entranceOf(look) {
   if ( !lively(look?.efeitos) ) return "nenhuma";
   const e = look?.entrada;
@@ -77,7 +50,6 @@ export function entranceOf(look) {
   return LAYOUTS[look?.layout]?.entrada ?? "explosao";
 }
 
-/** The five colours the GM can change, in the order the window shows them. */
 export const COLOR_ROLES = {
   main: { label: "Tinta principal", hint: "A mancha grande, o valor total, os botões e o dado das dezenas." },
   accent: { label: "Destaque", hint: "Etiquetas, fita do título e o melhor item." },
@@ -86,9 +58,6 @@ export const COLOR_ROLES = {
   bg: { label: "Papel", hint: "O fundo da tela do tesouro." }
 };
 
-/**
- * Ready palettes. `fixed` pins a derived shade (Rubi keeps the exact look the screen was drawn with).
- */
 export const PALETTES = {
   rubi: {
     label: "Rubi",
@@ -165,14 +134,11 @@ export const defaultLook = () => ({
   escala: 100
 });
 
-/* ---------------- colour maths (sRGB, WCAG contrast) ---------------- */
-
 const HEX = /^#[0-9a-f]{6}$/i;
 export const isHex = v => typeof v === "string" && HEX.test(v);
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const toHex = arr => `#${arr.map(n => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0")).join("")}`;
 const rgbStr = hex => rgb(hex).join(", ");
-/** a → b by t (0..1). */
 export const mix = (a, b, t) => {
   const x = rgb(a);
   const y = rgb(b);
@@ -189,10 +155,6 @@ export const contrast = (a, b) => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 };
-/**
- * Text colour on an ink: light when it reads (big bold text needs less contrast, so light text on
- * a mid tone is kept when `preferLight`), otherwise a very dark shade of the ink itself.
- */
 function onColor(hex, preferLight, light = "#ffffff") {
   const dark = mix(hex, "#000000", 0.86);
   const cl = contrast(hex, light);
@@ -200,11 +162,8 @@ function onColor(hex, preferLight, light = "#ffffff") {
   return cl >= contrast(hex, dark) ? light : dark;
 }
 
-/* ---------------- fonts ---------------- */
-
 const cleanFont = name => String(name ?? "").replace(/["'\\;{}<>\r\n]/g, "").trim().slice(0, 80);
 
-/** The fonts Foundry knows (core, OS fonts it lists, and the ones added in its font settings). */
 export function fontChoices() {
   let names = [];
   try {
@@ -217,22 +176,14 @@ export function fontChoices() {
   return [...new Set(list)].sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
 
-/*
- * StarDust's Custom Fonts (github.com/kagangtuya-star/foundry-custom-fonts) keeps its fonts in the world setting
- * "foundry-custom-fonts.fontFiles" ([{ family, path, weight, style, format }]) and writes an @font-face for each one on
- * every client. It does not add them to Foundry's font list, so we read its setting: the names are enough, the
- * fonts themselves are already loaded by that module for everybody.
- */
 export const CUSTOM_FONTS_ID = "foundry-custom-fonts";
 export const CUSTOM_FONTS_SETTING = `${CUSTOM_FONTS_ID}.fontFiles`;
 
-/** The custom-fonts module, when it is installed and active in this world. */
 export function customFontsModule() {
   const mod = globalThis.game?.modules?.get(CUSTOM_FONTS_ID);
   return mod?.active ? mod : null;
 }
 
-/** The fonts added in StarDust's Custom Fonts (only the ones it can load: a name and a file). */
 export function customFonts() {
   if ( !customFontsModule() ) return [];
   let raw;
@@ -255,10 +206,6 @@ export function customFonts() {
   return [...new Set(list)].sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
 
-/**
- * Ask the browser for the chosen fonts ahead of time, so the treasure screen does not swap fonts in the middle of its
- * animation. A font nobody declared resolves to nothing, which is fine.
- */
 export function preloadFonts(look = getLook()) {
   const fonts = globalThis.document?.fonts;
   if ( !fonts?.load ) return;
@@ -278,9 +225,6 @@ export function fontStack(name, kind) {
   return !n || n === DEFAULT_BODY_FONT ? base : `"${n}", ${base}`;
 }
 
-/* ---------------- the setting ---------------- */
-
-/** A clean look from anything stored (missing or broken parts fall back to the default). */
 export function normLook(raw) {
   const d = defaultLook();
   const r = raw && typeof raw === "object" ? raw : {};
@@ -325,9 +269,6 @@ export function registerLookSetting() {
 
 export const saveLook = look => game.settings.set(MODULE_ID, SETTING, normLook(look));
 
-/* ---------------- CSS variables ---------------- */
-
-/** Every CSS variable of the screen for a look: { "--tsr-red": "#cf1236", ... }. */
 export function themeVars(look) {
   const L = normLook(look);
   const { main, accent, stroke, ink, bg } = L.cores;
@@ -382,10 +323,8 @@ export function themeVars(look) {
   return out;
 }
 
-/** `style` attribute text for a look (the preview in the window and "Ver na tela"). */
 export const varsStyle = vars => Object.entries(vars).map(([k, v]) => `${k}: ${v}`).join("; ");
 
-/** Put the look on this client. */
 export function applyTheme(look = getLook()) {
   const vars = themeVars(look);
   let el = document.getElementById(STYLE_ID);
@@ -395,11 +334,9 @@ export function applyTheme(look = getLook()) {
     document.head.append(el);
   }
   el.textContent = `${SCOPE} {\n${Object.entries(vars).map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;
-  // After the other modules' "ready" (Custom Fonts writes its @font-face rules there).
   setTimeout(() => preloadFonts(look), 0);
 }
 
-/** Plain-language warnings when a colour nearly disappears or text gets hard to read. */
 export function lookWarnings(look) {
   const { main, accent, stroke, ink, bg } = normLook(look).cores;
   const v = themeVars(look);

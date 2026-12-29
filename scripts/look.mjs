@@ -1,10 +1,3 @@
-/**
- * Tesorito: "Aparência" window (GM). Pick how the result is organized and how much it moves, how it comes in,
- * a ready palette or five colours of your own, the fonts and the size of the titles. The preview at the top follows every
- * change; "Ver na tela" plays a sample treasure on this screen only; "Salvar para todos" stores it in the
- * world setting, and every client restyles.
- * Plain ApplicationV2 (HTML built here, no Handlebars). Opens from the module settings or the GM window.
- */
 import { MODULE_TITLE, RARITY_RANK, escapeHTML, rng } from "./constants.mjs";
 import {
   COLOR_ROLES, CUSTOM, CUSTOM_FONTS_ID, EFFECTS, EMBEDDED_FONT, DEFAULT_BODY_FONT, ENTRANCES, FAMILIES, LAYOUTS, PALETTES, SCALE,
@@ -14,9 +7,9 @@ import { INK_DEFS, brushSVG, burstSVG, iconSVG, splashSVG } from "./ink.mjs";
 import { bestEntry, displayGroups, generateTreasure } from "./generator.mjs";
 import { neatHTML, playTreasure, tidyHTML } from "./screen.mjs";
 import { guard, guardActions } from "./errors.mjs";
+import { swapHTML } from "./dom.mjs";
 
 const { ApplicationV2 } = foundry.applications.api;
-/* The virtual screen of the tidy previews (scaled down to the preview box). */
 const PV_W = 960;
 const PV_H = 540;
 
@@ -26,15 +19,13 @@ export class LookApp extends ApplicationV2 {
     this.draft = getLook();
   }
 
-  /** Keeps the tidy preview scaled to its box when the window is resized. */
   #resize = null;
 
-  /** The palette in use before the Rebelde layout switched to its own (given back when leaving it). */
   #paletteBeforeRebel = null;
 
   static DEFAULT_OPTIONS = {
     classes: ["tesorito-look"],
-    window: { title: "Tesorito: aparência", icon: "fa-solid fa-palette", resizable: true },
+    window: { title: "Tesorito: aparência", icon: "tsr-ic tsr-ic-palette", resizable: true },
     position: { width: 660, height: 820 },
     actions: guardActions({
       layout: LookApp.#onLayout,
@@ -49,7 +40,6 @@ export class LookApp extends ApplicationV2 {
     })
   };
 
-  /** The open window, if any (registerMenu creates its own instance, so instances are looked up by class). */
   static #find() {
     return [...foundry.applications.instances.values()].find(a => a instanceof LookApp && a.rendered) ?? null;
   }
@@ -69,13 +59,10 @@ export class LookApp extends ApplicationV2 {
     return app;
   }
 
-  /** Re-render (keeping the draft), e.g. after fonts were added in Foundry's font settings. */
   static refresh() {
     const app = LookApp.#find();
     if ( app ) app.render();
   }
-
-  /* ---------------- render ---------------- */
 
   async _renderHTML() {
     const L = this.draft;
@@ -120,7 +107,7 @@ export class LookApp extends ApplicationV2 {
           <label class="tsl-font">
             <span>Textos</span>
             <select data-font="texto">${fontOptions(L.texto, DEFAULT_BODY_FONT, "Signika (a do Foundry)")}</select>
-            <span class="tsl-sample tsl-sample-body">Espólios · rolado por Ana · d% 87</span>
+            <span class="tsl-sample tsl-sample-body">Espólios, rolado por Ana, d% 87</span>
           </label>
           <label class="tsl-font tsl-scale">
             <span>Tamanho dos títulos</span>
@@ -131,24 +118,20 @@ export class LookApp extends ApplicationV2 {
         </div>
       </div>
       <footer class="tsl-foot">
-        <button type="button" data-action="reset" data-tooltip="Volta para Manchas, efeitos completos, entrada automática, a paleta Rubi e as fontes do módulo (salve para valer)"><i class="fa-solid fa-rotate-left"></i> Padrão</button>
-        <button type="button" data-action="preview" data-tooltip="Um tesouro de exemplo com esta aparência, só na sua tela"><i class="fa-solid fa-eye"></i> Ver na tela</button>
-        <button type="button" class="tsl-primary" data-action="save"><i class="fa-solid fa-floppy-disk"></i> Salvar para todos</button>
+        <button type="button" data-action="reset" data-tooltip="Volta para Manchas, efeitos completos, entrada automática, a paleta Rubi e as fontes do módulo (salve para valer)"><i class="tsr-ic tsr-ic-rotate-ccw"></i> Padrão</button>
+        <button type="button" data-action="preview" data-tooltip="Um tesouro de exemplo com esta aparência, só na sua tela"><i class="tsr-ic tsr-ic-eye"></i> Ver na tela</button>
+        <button type="button" class="tsl-primary" data-action="save"><i class="tsr-ic tsr-ic-save"></i> Salvar para todos</button>
       </footer>
     </div>`;
   }
 
   _replaceHTML(result, content) {
-    const scroll = content.querySelector(".tsl-body")?.scrollTop ?? 0;
-    content.innerHTML = result;
-    const body = content.querySelector(".tsl-body");
-    if ( body ) body.scrollTop = scroll;
+    swapHTML(content, result, ".tsl-body");
   }
 
   async _onRender(context, options) {
     await super._onRender?.(context, options);
     const root = this.element;
-    // The tidy preview is a real panel on a virtual screen, scaled to fit its box.
     this.#resize?.disconnect();
     this.#resize = null;
     const pv = root.querySelector(".tsl-preview.is-tidy");
@@ -193,14 +176,12 @@ export class LookApp extends ApplicationV2 {
     }, "tamanho"));
   }
 
-  /** A colour changed: the look becomes "personalizada", starting from the colours on screen. */
   #setColor(role, value) {
     if ( !COLOR_ROLES[role] || !isHex(value) ) return;
     this.draft = normLook({ ...this.draft, paleta: CUSTOM, cores: { ...this.draft.cores, [role]: value.toLowerCase() } });
     this.#update();
   }
 
-  /** Restyle in place (keeps the colour picker open while dragging). */
   #update() {
     const root = this.element?.querySelector(".tsl");
     if ( !root ) return;
@@ -209,7 +190,10 @@ export class LookApp extends ApplicationV2 {
     for ( const el of root.querySelectorAll("[data-role]") ) {
       if ( el.value !== L.cores[el.dataset.role] && document.activeElement !== el ) el.value = L.cores[el.dataset.role];
     }
-    for ( const b of root.querySelectorAll(".tsl-pal") ) b.classList.toggle("is-on", b.dataset.palette === L.paleta);
+    for ( const b of root.querySelectorAll(".tsl-pal") ) {
+      b.classList.toggle("is-on", b.dataset.palette === L.paleta);
+      b.setAttribute("aria-pressed", String(b.dataset.palette === L.paleta));
+    }
     const custom = root.querySelector(`.tsl-pal[data-palette="${CUSTOM}"]`);
     if ( custom ) for ( const [k, v] of Object.entries(swatchVars(L.cores)) ) custom.style.setProperty(k, v);
     const warn = root.querySelector(".tsl-warn");
@@ -222,12 +206,6 @@ export class LookApp extends ApplicationV2 {
     super._onClose?.(options);
   }
 
-  /* ---------------- actions ---------------- */
-
-  /**
-   * Rebelde comes with its own palette: picking it switches to the Rebelde palette (unless the colours are the
-   * GM's own), and leaving it gives the earlier palette back if Rebelde is still the one in use.
-   */
   static async #onLayout(event, target) {
     const layout = target.dataset.layout;
     if ( !LAYOUTS[layout] || layout === this.draft.layout ) return;
@@ -285,7 +263,6 @@ export class LookApp extends ApplicationV2 {
     new FontConfig().render({ force: true });
   }
 
-  /** Open StarDust's Custom Fonts' own window (a FormApplication registered as a settings menu). */
   static async #onCustomFonts() {
     const mod = customFontsModule();
     if ( !mod ) throw new Error("O módulo Custom Fonts não está ativo neste mundo.");
@@ -294,8 +271,6 @@ export class LookApp extends ApplicationV2 {
     new menu.type().render(true);
   }
 }
-
-/* ---------------- pieces ---------------- */
 
 const swatchVars = c => ({ "--p-main": c.main, "--p-accent": c.accent, "--p-stroke": c.stroke, "--p-ink": c.ink, "--p-bg": c.bg });
 
@@ -312,7 +287,6 @@ function paletteHTML(id, label, hint, colors, on) {
   </button>`;
 }
 
-/** The font list: the module's own font first, then the Custom Fonts ones (if that module is active), then Foundry's. */
 function fontOptions(current, first, firstLabel) {
   const custom = customFonts().filter(n => n !== first);
   const core = fontChoices().filter(n => n !== first && !custom.includes(n));
@@ -329,18 +303,16 @@ function fontOptions(current, first, firstLabel) {
   ].join("");
 }
 
-/** The line under the font lists: where to add more fonts. */
 function fontHintHTML() {
   const mod = customFontsModule();
   const where = mod
-    ? `nas <a data-action="fonts">fontes do Foundry</a> ou no <a data-action="customFonts">${escapeHTML(mod.title ?? "Custom Fonts")}</a>`
-    : `nas <a data-action="fonts">fontes do Foundry</a>`;
+    ? `nas <button type="button" class="tsl-link" data-action="fonts">fontes do Foundry</button> ou no <button type="button" class="tsl-link" data-action="customFonts">${escapeHTML(mod.title ?? "Custom Fonts")}</button>`
+    : `nas <button type="button" class="tsl-link" data-action="fonts">fontes do Foundry</button>`;
   return `Fontes mais largas ou mais estreitas que a Playfair pedem um ajuste no tamanho. Para usar outra fonte, adicione-a ${where}: ela aparece nas listas acima assim que for salva. Se a fonte faltar em algum computador, ali aparece a Playfair.`;
 }
 
-const warningsHTML = L => lookWarnings(L).map(w => `<li><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHTML(w)}</li>`).join("");
+const warningsHTML = L => lookWarnings(L).map(w => `<li><i class="tsr-ic tsr-ic-triangle-alert"></i> ${escapeHTML(w)}</li>`).join("");
 
-/** The entrance picker (only with Completos or Intensos: the calm effects have no transition). */
 function entryHTML(L) {
   if ( !lively(L.efeitos) ) {
     return `<p class="tsl-hint">Com efeitos ${escapeHTML(EFFECTS[L.efeitos].label.toLowerCase())}, o resultado aparece sem transição. Escolha Completos ou Intensos para ter uma entrada.</p>`;
@@ -352,7 +324,6 @@ function entryHTML(L) {
     <p class="tsl-hint tsl-fx-hint">${escapeHTML(ENTRANCES[L.entrada].hint)}${now} Use "Ver na tela" para ver a entrada.</p>`;
 }
 
-/** A small drawing of each layout for its card (colours of the draft). */
 function layoutArtHTML(id) {
   const rows = k => Array.from({ length: k }, (_, i) => `<i class="a-row${i === 0 ? " is-best" : ""}" style="--r:${i}"></i>`).join("");
   if ( id === "faixas" ) {
@@ -399,7 +370,6 @@ function layoutArtHTML(id) {
   return `<span class="tsl-lay-art tsl-lay-cartas" aria-hidden="true"><i class="a-box"><i class="a-head"></i><i class="a-total"></i>${cards}</i></span>`;
 }
 
-/** The preview: a still of the Manchas screen, or the real screen of the other layouts on a small virtual screen. */
 function previewHTML(L) {
   if ( L.layout !== "manchas" ) {
     const t = sampleTreasure();
@@ -432,7 +402,6 @@ function previewHTML(L) {
   </section>`;
 }
 
-/** A treasure with a bit of everything, the same every time, for the preview and "Ver na tela". */
 let sample = null;
 function sampleTreasure() {
   sample ??= findSample();

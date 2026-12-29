@@ -1,6 +1,3 @@
-/**
- * Tesorito: settings and the history of revealed treasures.
- */
 import { MODULE_ID, MODES } from "./constants.mjs";
 import { ND_LIST } from "./generator.mjs";
 import { registerLookSetting } from "./theme.mjs";
@@ -45,8 +42,6 @@ export function registerSettings() {
   game.settings.register(MODULE_ID, "ultimo", { scope: "client", config: false, type: Object, default: {} });
 }
 
-/* ---------- the GM's last choices in the window ---------- */
-
 export function loadForm() {
   const raw = (() => {
     try {
@@ -68,8 +63,6 @@ export function loadForm() {
 export function saveForm(form) {
   return game.settings.set(MODULE_ID, "ultimo", { ...form }).catch(err => console.error(`${MODULE_ID} |`, err));
 }
-
-/* ---------- history ---------- */
 
 export function getHistory() {
   try {

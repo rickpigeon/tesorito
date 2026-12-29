@@ -1,7 +1,3 @@
-/**
- * Tesorito: small synthesized sounds (WebAudio, no audio files): dice clacks, the ink splat, coin pings
- * and a chime per item. Volume follows Foundry's interface volume; the client setting "sons" turns them off.
- */
 import { MODULE_ID } from "./constants.mjs";
 
 let ctx = null;
@@ -19,7 +15,7 @@ function master() {
   let v = 0.5;
   try {
     v = Number(game.settings.get("core", "globalInterfaceVolume"));
-  } catch { /* outside Foundry */ }
+  } catch { }
   return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5;
 }
 
@@ -71,7 +67,6 @@ function tone(a, { at = 0, freq = 440, to = null, dur = 0.3, type = "sine", gain
   o.stop(t + dur + 0.05);
 }
 
-/** A die hitting the table (strength 0..1). */
 export function clack(strength = 1) {
   const a = audio();
   if ( !a ) return;
@@ -79,7 +74,6 @@ export function clack(strength = 1) {
   tone(a, { freq: 180 + Math.random() * 60, to: 90, dur: 0.07, type: "triangle", gain: 0.25 * strength });
 }
 
-/** The ink splat of the reveal. */
 export function splat() {
   const a = audio();
   if ( !a ) return;
@@ -88,7 +82,6 @@ export function splat() {
   noise(a, { at: 0.04, dur: 0.18, freq: 3200, q: 0.8, gain: 0.18 });
 }
 
-/** A small thud when the numbers of the d% show. */
 export function thud() {
   const a = audio();
   if ( !a ) return;
@@ -98,7 +91,6 @@ export function thud() {
 
 const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];
 
-/** One chime per item row (higher and brighter for better rarities, rank 0..7). */
 export function chime(i = 0, rank = 2) {
   const a = audio();
   if ( !a ) return;
@@ -108,7 +100,6 @@ export function chime(i = 0, rank = 2) {
   if ( rank >= 5 ) tone(a, { freq: f0 * 1.5, dur: 0.6, type: "sine", gain: 0.07, at: 0.06 });
 }
 
-/** Coin ping (the counter). */
 export function coin() {
   const a = audio();
   if ( !a ) return;
@@ -117,7 +108,6 @@ export function coin() {
   tone(a, { freq: f0 * 1.34, dur: 0.1, type: "sine", gain: 0.04, at: 0.03 });
 }
 
-/** The spotlight item. */
 export function fanfare(rank = 5) {
   const a = audio();
   if ( !a ) return;

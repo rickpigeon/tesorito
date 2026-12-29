@@ -1,19 +1,3 @@
-/**
- * Tesorito: the treasure generator. Pure: tables + a random source in, a plain object out (it goes through
- * the socket and into the chat as is). Follows the spreadsheet "Geração de Tesouros em Tormenta20":
- *
- *  - one d% in the Dinheiro column and one in the Itens column, on the ND row (Dobro: two of each);
- *  - Metade halves the money (coins and the value of riquezas);
- *  - "+%": +20 on the d% that picks the riqueza or the potion (riquezas stop at 100, potions go to 120);
- *  - "2D": the type of equipment or magic item is rolled with 2d6 and one of the two is chosen
- *    (here: the higher die by default; the GM can switch before revealing);
- *  - Superior: base item + one roll per improvement; "*" counts as two, "**" special material (1d6);
- *  - Mágico: 1d6 type; weapons, armour and esoterics get 1/2/3 enchantments (menor/médio/maior) on their base item,
- *    "específico" replaces the item; accessories come from their own column.
- *
- * Re-rolls the tables ask for (repeated improvement, an enchantment that does not fit, one that counts as two
- * when there is no room) are done here. Whether an improvement makes sense for the exact item is left to the GM.
- */
 import { ACESSORIOS, DIVERSOS, EQUIPAMENTOS, MAGICOS, ND_ORDER, ND_TABLE, POCOES, RIQUEZAS, SUPERIORES } from "./tables.mjs";
 import { COINS, EQUIP_TYPE, MAGIC_TYPE, MATERIALS, MODES, RARITY_RANK, TIERS, TYPES, cap, fmt, isShield, uid } from "./constants.mjs";
 import { d100, die, pickRow, roll } from "./dice.mjs";
@@ -23,14 +7,6 @@ export const ND_LIST = ND_ORDER;
 const refText = row => (row?.book ? `${row.book}${row.page ? `, p. ${row.page}` : ""}` : "");
 const TS = " T$";
 
-/* ------------------------------------------------------------------ */
-/*  Types (1d6 or 2D)                                                  */
-/* ------------------------------------------------------------------ */
-
-/**
- * The type of an equipment or magic item. `keep` = { dice, forced } re-uses dice already rolled
- * (so the GM can switch a 2D choice without rolling again).
- */
 function typeOf(map, twoD, rand, keep = null) {
   if ( !twoD ) {
     const d = keep?.dice?.length === 1 ? keep.dice[0] : die(6, rand);
@@ -47,10 +23,6 @@ function typeOf(map, twoD, rand, keep = null) {
     choice: options.length > 1 ? { options, chosen } : null
   };
 }
-
-/* ------------------------------------------------------------------ */
-/*  One entry of each kind                                             */
-/* ------------------------------------------------------------------ */
 
 function money(spec, mode, rand) {
   const r = roll(spec.dice, rand, "Moedas");
@@ -125,7 +97,6 @@ function pocao(spec, mode, rand) {
   };
 }
 
-/** Improvements of a superior item. Returns { parts, rolls }. */
 function improvements(type, n, rand) {
   const table = SUPERIORES[type];
   const parts = [];
@@ -166,7 +137,6 @@ function superior(spec, mode, rand, keep) {
   };
 }
 
-/** Enchantments of a magic weapon, armour or esoteric. Returns { parts, specific, rolls }. */
 function enchantments(type, count, shield, rand) {
   const table = MAGICOS[type].encantos;
   const parts = [];
@@ -227,18 +197,12 @@ function magico(spec, mode, rand, keep) {
 
 const MAKERS = { moedas: money, riqueza, diverso, equipamento, pocao, superior, magico };
 
-/** One entry from a table cell (spec). `keep` re-uses the type dice of a 2D roll. */
 export function makeEntry(spec, mode, rand, keep = null) {
   const make = MAKERS[spec.kind];
   if ( !make ) throw new Error(`Tipo de resultado desconhecido: ${spec.kind}`);
   return { id: uid("e"), spec, ...make(spec, mode, rand, keep) };
 }
 
-/* ------------------------------------------------------------------ */
-/*  Column rolls                                                       */
-/* ------------------------------------------------------------------ */
-
-/** One d% in a column of the ND row, with every entry it produces. `value` forces the d% (tests, manual). */
 export function rollColumn(nd, column, mode, rand, value = null) {
   const rows = ND_TABLE[nd]?.[column];
   if ( !rows ) throw new Error(`ND inválido: ${nd}`);
@@ -257,15 +221,6 @@ export function rollColumn(nd, column, mode, rand, value = null) {
   return out;
 }
 
-/**
- * A whole treasure.
- * @param {object} o
- * @param {string} o.nd             "1/4", "1/2", "1".."20"
- * @param {string} [o.mode]         padrao | metade | dobro
- * @param {object} [o.columns]      { dinheiro: true, itens: true }
- * @param {string} [o.title]        where it came from ("Covil do necromante")
- * @param {Function} o.rand         () => [0, 1)
- */
 export function generateTreasure({ nd, mode = "padrao", columns = { dinheiro: true, itens: true }, title = "", rand }) {
   if ( !ND_TABLE[nd] ) throw new Error(`ND inválido: ${nd}`);
   const m = MODES[mode] ? mode : "padrao";
@@ -282,13 +237,8 @@ export function generateTreasure({ nd, mode = "padrao", columns = { dinheiro: tr
   };
 }
 
-/* ------------------------------------------------------------------ */
-/*  Editing a generated treasure (GM preview)                          */
-/* ------------------------------------------------------------------ */
-
 const clone = t => JSON.parse(JSON.stringify(t));
 
-/** Roll one column again (new d%). */
 export function rerollCheck(treasure, checkId, rand) {
   const t = clone(treasure);
   const i = t.checks.findIndex(c => c.id === checkId);
@@ -297,7 +247,6 @@ export function rerollCheck(treasure, checkId, rand) {
   return t;
 }
 
-/** Roll one entry again (same column result, new item). */
 export function rerollEntry(treasure, entryId, rand) {
   const t = clone(treasure);
   for ( const c of t.checks ) {
@@ -307,7 +256,6 @@ export function rerollEntry(treasure, entryId, rand) {
   return t;
 }
 
-/** Switch the type of a 2D entry (keeps the 2d6, rolls the item of the other type). */
 export function chooseType(treasure, entryId, type, rand) {
   const t = clone(treasure);
   for ( const c of t.checks ) {
@@ -320,28 +268,37 @@ export function chooseType(treasure, entryId, type, rand) {
   return t;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Reading a treasure                                                 */
-/* ------------------------------------------------------------------ */
+const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+
+export function cleanTreasure(t) {
+  return {
+    ...t,
+    id: String(t?.id ?? uid("t")),
+    checks: (Array.isArray(t?.checks) ? t.checks : []).filter(c => c && typeof c === "object").map(c => ({
+      ...c,
+      roll: num(c.roll),
+      spec: c.spec && typeof c.spec === "object" ? c.spec : {},
+      entries: (Array.isArray(c.entries) ? c.entries : []).filter(e => e && typeof e === "object").map(e => {
+        const out = { ...e, rarity: Object.hasOwn(RARITY_RANK, e.rarity) ? e.rarity : "comum", rolls: Array.isArray(e.rolls) ? e.rolls : [] };
+        if ( e.kind === "moedas" ) Object.assign(out, { coin: Object.hasOwn(COINS, e.coin) ? e.coin : "T$", amount: num(e.amount), value: num(e.value) });
+        return out;
+      })
+    }))
+  };
+}
 
 export const allEntries = t => t.checks.flatMap(c => c.entries);
 
-/** Value of everything that has a price in the tables (coins, riquezas, potions, accessories), in T$. */
 export function totalValue(t) {
   return allEntries(t).reduce((s, e) => s + (typeof e.value === "number" ? e.value : 0), 0);
 }
 
-/** Coins added up by kind of coin: { "T$": 120, TO: 35 }. */
 export function coinTotals(t) {
   const out = {};
   for ( const e of allEntries(t) ) if ( e.kind === "moedas" ) out[e.coin] = (out[e.coin] ?? 0) + e.amount;
   return out;
 }
 
-/**
- * Entries grouped for display: same kind + name + detail → one line "×N". Coins stay one line per coin.
- * Sorted: best rarity first, coins last (they get their own counter on the result screen).
- */
 export function displayGroups(t) {
   const groups = [];
   const index = new Map();
@@ -367,7 +324,6 @@ export function displayGroups(t) {
   return groups.sort((a, b) => (a.kind === "moedas") - (b.kind === "moedas") || (RARITY_RANK[b.rarity] ?? 0) - (RARITY_RANK[a.rarity] ?? 0));
 }
 
-/** The best entry of a treasure (the spotlight), or null. */
 export function bestEntry(t) {
   let best = null;
   for ( const e of allEntries(t) ) {

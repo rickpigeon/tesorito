@@ -1,14 +1,8 @@
-/**
- * Tesorito: ink drawn by code (seeded, so every treasure gets its own splashes).
- * No image files: the shapes are SVG paths built here, in the spirit of rough grunge brush strokes and
- * ink splatters. Pure (strings in, strings out).
- */
 import { escapeHTML, rng } from "./constants.mjs";
 
 const TAU = Math.PI * 2;
 const f = n => Math.round(n * 10) / 10;
 
-/** Closed smooth path through points (Catmull-Rom as cubic Béziers). */
 function smoothClosed(pts) {
   const n = pts.length;
   let d = `M${f(pts[0][0])} ${f(pts[0][1])}`;
@@ -21,15 +15,10 @@ function smoothClosed(pts) {
   return `${d}Z`;
 }
 
-/** Straight closed polygon. */
 const poly = pts => `M${pts.map(p => `${f(p[0])} ${f(p[1])}`).join("L")}Z`;
 
 const angleGap = (a, b) => Math.abs((((a - b + Math.PI) % TAU) + TAU) % TAU - Math.PI);
 
-/**
- * An ink splash around (0, 0), body radius 100: a wobbly blob with fingers, droplets flung past the fingers
- * and a few holes where the paper shows through.
- */
 export function splash(seed, { fingers = 11, reach = 1, drops = 22, wobble = 0.09, holes = 5, body = true } = {}) {
   const R = rng(seed);
   const waves = [[3, R() * TAU, wobble], [5, R() * TAU, wobble * 0.7], [9, R() * TAU, wobble * 0.4], [17, R() * TAU, wobble * 0.22]];
@@ -68,7 +57,6 @@ export function splash(seed, { fingers = 11, reach = 1, drops = 22, wobble = 0.0
   return { d, dots, extent: extent + 6 };
 }
 
-/** <svg> of a splash. `cls` goes on the svg; colour comes from CSS (fill: currentColor). */
 export function splashSVG(seed, opts = {}, cls = "") {
   const s = splash(seed, opts);
   const E = Math.ceil(s.extent);
@@ -76,10 +64,6 @@ export function splashSVG(seed, opts = {}, cls = "") {
   return `<svg class="${escapeHTML(cls)}" viewBox="${-E} ${-E} ${2 * E} ${2 * E}" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="${s.d}"/><g class="tsr-drops">${dots}</g></svg>`;
 }
 
-/**
- * A dry brush stroke, left to right, in a w × h box: a loaded head, bristle streaks that thin out and break
- * near the tail, ragged edges and a little spatter.
- */
 export function brush(seed, { w = 1000, h = 120, dry = 0.4, bristles = 15, arc = 0.05, spatter = 8 } = {}) {
   const R = rng(seed);
   const bendSign = R() < 0.5 ? -1 : 1;
@@ -90,7 +74,7 @@ export function brush(seed, { w = 1000, h = 120, dry = 0.4, bristles = 15, arc =
   const step = Math.max(10, w / 60);
 
   for ( let b = 0; b < bristles; b++ ) {
-    const mid = 1 - Math.abs((b + 0.5) / bristles - 0.5) * 2; // 0 at the edges, 1 in the middle
+    const mid = 1 - Math.abs((b + 0.5) / bristles - 0.5) * 2;
     const y0 = b * bandH;
     const start = w * (0.015 + (1 - mid) * 0.07 + R() * 0.03);
     const end = Math.min(w * 0.995, tailStart + (w - tailStart) * (0.2 + R() * 0.8) * (0.55 + mid * 0.45));
@@ -104,7 +88,7 @@ export function brush(seed, { w = 1000, h = 120, dry = 0.4, bristles = 15, arc =
       for ( let px = xa; px <= xb + 0.01; px += step ) {
         const xx = Math.min(px, xb);
         const t = (xx - xa) / Math.max(1, xb - xa);
-        const pinch = Math.min(1, t * 6, (1 - t) * 4); // pointed ends
+        const pinch = Math.min(1, t * 6, (1 - t) * 4);
         const jitter = (R() - 0.5) * bandH * 0.5;
         const yc = y0 + bandH / 2 + bend(xx) + jitter;
         top.push([xx, yc - (thick / 2) * pinch - R() * bandH * 0.2]);
@@ -116,7 +100,6 @@ export function brush(seed, { w = 1000, h = 120, dry = 0.4, bristles = 15, arc =
     }
   }
 
-  // Loaded head: a ragged blob where the brush first touched the paper.
   const head = [];
   const hx = w * 0.035, hy = h / 2 + bend(w * 0.035);
   const N = 36;
@@ -127,7 +110,6 @@ export function brush(seed, { w = 1000, h = 120, dry = 0.4, bristles = 15, arc =
   }
   shapes.push(smoothClosed(head));
 
-  // Spatter near the head and along the edges.
   for ( let i = 0; i < spatter; i++ ) {
     const sx = R() < 0.5 ? w * R() * 0.25 : w * (0.3 + R() * 0.6);
     const sy = R() < 0.5 ? -h * (0.05 + R() * 0.25) : h * (1.05 + R() * 0.25);
@@ -137,17 +119,12 @@ export function brush(seed, { w = 1000, h = 120, dry = 0.4, bristles = 15, arc =
   return { d: shapes.join(""), w, h };
 }
 
-/** <svg> of a brush stroke that stretches to its box (preserveAspectRatio none). */
 export function brushSVG(seed, opts = {}, cls = "") {
   const b = brush(seed, opts);
   const padY = b.h * 0.35;
   return `<svg class="${escapeHTML(cls)}" viewBox="0 ${f(-padY)} ${b.w} ${f(b.h + padY * 2)}" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="${b.d}"/></svg>`;
 }
 
-/**
- * A jagged starburst around (0, 0), radius 100 (the total of the Rebelde layout). Points and notches get a
- * little random length so it looks cut by hand.
- */
 export function burstSVG(seed, { spikes = 16, inner = 0.7, jag = 0.2 } = {}) {
   const R = rng(seed);
   const pts = [];
@@ -159,7 +136,6 @@ export function burstSVG(seed, { spikes = 16, inner = 0.7, jag = 0.2 } = {}) {
   return `<svg viewBox="-100 -100 200 200" aria-hidden="true" focusable="false"><path d="${poly(pts)}"/></svg>`;
 }
 
-/** Shared SVG filters (dry-brush grain and rough edges). Put once in the overlay. */
 export const INK_DEFS = `<svg class="tsr-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>
   <filter id="tesorito-dry" x="-2%" y="-30%" width="104%" height="160%" color-interpolation-filters="sRGB">
     <feTurbulence type="fractalNoise" baseFrequency="0.004 0.42" numOctaves="2" seed="7" result="n"/>
@@ -171,10 +147,6 @@ export const INK_DEFS = `<svg class="tsr-defs" width="0" height="0" aria-hidden=
     <feDisplacementMap in="SourceGraphic" in2="t" scale="5" xChannelSelector="R" yChannelSelector="G"/>
   </filter>
 </defs></svg>`;
-
-/* ------------------------------------------------------------------ */
-/*  Icons (line drawings, 24 × 24, stroke = currentColor)              */
-/* ------------------------------------------------------------------ */
 
 const ICON_PATHS = {
   moedas: `<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v4c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 10v4c0 1.7 3.1 3 7 3s7-1.3 7-3v-4"/><path d="M5 14v4c0 1.7 3.1 3 7 3s7-1.3 7-3v-4"/>`,
@@ -193,20 +165,18 @@ export function iconSVG(key) {
   return `<svg class="tsr-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 }
 
-/** Font Awesome classes for the chat card (no inline SVG there). */
 export const ICON_FA = {
-  moedas: "fa-solid fa-coins",
-  riqueza: "fa-solid fa-gem",
-  diverso: "fa-solid fa-box-open",
-  pocao: "fa-solid fa-flask",
-  arma: "fa-solid fa-khanda",
-  armadura: "fa-solid fa-shield-halved",
-  esoterico: "fa-solid fa-wand-sparkles",
-  acessorio: "fa-solid fa-ring",
-  nada: "fa-solid fa-wind"
+  moedas: "tsr-ic tsr-ic-coins",
+  riqueza: "tsr-ic tsr-ic-gem",
+  diverso: "tsr-ic tsr-ic-package",
+  pocao: "tsr-ic tsr-ic-flask",
+  arma: "tsr-ic tsr-ic-swords",
+  armadura: "tsr-ic tsr-ic-shield-half",
+  esoterico: "tsr-ic tsr-ic-wand",
+  acessorio: "tsr-ic tsr-ic-medal",
+  nada: "tsr-ic tsr-ic-wind"
 };
 
-/** A d10 seen from the front (kite with the front face), in a 100 × 110 box. */
 export const D10_SVG = `<svg class="tsr-d10" viewBox="0 0 100 110" aria-hidden="true" focusable="false">
   <path class="tsr-d10-body" d="M50 3 96 44 90 70 50 107 10 70 4 44Z"/>
   <path class="tsr-d10-face" d="M50 3 78 58 50 76 22 58Z"/>
